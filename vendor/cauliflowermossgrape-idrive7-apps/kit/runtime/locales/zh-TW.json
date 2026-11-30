@@ -398,5 +398,9 @@
   "+5 units": "+5",
   "+6 units": "+6",
   "-1 unit": "-1",
-  "-2 units": "-2"
+  "-2 units": "-2",
+  "Cluster turn & lane card": "儀表轉向與車道指引卡",
+  "Turn card position": "轉向卡顯示位置",
+  "Right BC wing (with lane guidance)": "右側 BC 區域（含車道指引）",
+  "Top-center (5AU pocket)": "頂部置中（5AU 區域）"
 }

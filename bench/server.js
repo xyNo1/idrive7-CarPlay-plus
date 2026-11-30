@@ -116,7 +116,7 @@ const ipcServer = net.createServer((socket) => {
         try { cmd = JSON.parse(payload.toString('utf8')); } catch (e) { rpcErrorCount++; return; }
 
         if (cmd.op === 'hello') {
-            sendSocketEvent(socket, { ev: 'hello', backend: 'bench', targets: 'hud panel map', host_layers: 1, proto: 1 });
+            sendSocketEvent(socket, { ev: 'hello', backend: 'bench', targets: 'hud panel map', host_layers: 1, host_mask: 1, proto: 1 });
         } else if (cmd.op === 'layer') {
             let ownedCount = 0;
             activeLayers.forEach((l) => { if (l.connId === connId) ownedCount++; });
@@ -261,13 +261,13 @@ const ipcServer = net.createServer((socket) => {
 });
 
 function findPython() {
-    const candidates = process.platform === 'win32'
+    const candidates = [process.env.PYTHON].concat(process.platform === 'win32'
         ? [
             'python3', 'python', 'py',
             path.join(process.env.LOCALAPPDATA || '', 'Python', 'bin', 'python.exe'),
             path.join(process.env.LOCALAPPDATA || '', 'Python', 'bin', 'python3.exe'),
         ]
-        : ['python3', 'python'];
+        : ['python3', 'python']);
     for (let i = 0; i < candidates.length; i++) {
         if (!candidates[i]) continue;
         try {
