@@ -7,6 +7,10 @@ on:
         description: "Optional release tag (leave blank to auto-use v<version> from app.json)"
         required: false
         default: ""
+      reuse_native_from:
+        description: "Fast release: reuse prebuilt native packages from an existing tag (e.g. v0.9.21); leave blank to rebuild via Docker"
+        required: false
+        default: ""
   push:
     tags:
       - "v*"
@@ -70,7 +74,26 @@ jobs:
           node test/run_tests.js
           node test/fullview_companion_test.js
 
+      - name: Reuse prebuilt native MGU components (fast release)
+        if: ${{ github.event.inputs.reuse_native_from != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          REUSE_TAG="${{ github.event.inputs.reuse_native_from }}"
+          rm -rf /tmp/up/reused && mkdir -p /tmp/up/reused
+          gh release download "$REUSE_TAG" --dir /tmp/up/reused
+          node -e "
+            const fs = require('fs');
+            const src = JSON.parse(fs.readFileSync('/tmp/up/reused/catalog.json', 'utf8'));
+            const skip = new Set(['id7_cockpit_plus', 'cockpit-fullview']);
+            src.components = (src.components || []).filter(c => c && !skip.has(c.id));
+            fs.writeFileSync('/tmp/up/reused/native-catalog.json', JSON.stringify(src, null, 2) + '\n');
+            console.log('Reused native components from ' + process.argv[1] + ':', src.components.map(c => c.id + '@' + c.version).join(', '));
+          " "$REUSE_TAG"
+          ls -lh /tmp/up/reused
+
       - name: Fetch, patch & build open-source native MGU components (cluster-render, waze-on-cluster, mgu-render)
+        if: ${{ github.event.inputs.reuse_native_from == '' }}
         run: |
           rm -rf /tmp/up && mkdir -p /tmp/up
           git clone -q https://github.com/robertnisipeanu/idrive-apps.git /tmp/up/idrive-apps
@@ -116,9 +139,13 @@ jobs:
       - name: Build unified no-SDK release packages & Schema 2 catalog
         run: |
           rm -rf dist/
-          EXTRA_CATS="/tmp/up/idrive-apps/release/out/catalog.json"
-          if [ -f "/tmp/up/mgu-store/release/out/catalog.json" ]; then
-            EXTRA_CATS="${EXTRA_CATS},/tmp/up/mgu-store/release/out/catalog.json"
+          if [ -f "/tmp/up/reused/native-catalog.json" ]; then
+            EXTRA_CATS="/tmp/up/reused/native-catalog.json"
+          else
+            EXTRA_CATS="/tmp/up/idrive-apps/release/out/catalog.json"
+            if [ -f "/tmp/up/mgu-store/release/out/catalog.json" ]; then
+              EXTRA_CATS="${EXTRA_CATS},/tmp/up/mgu-store/release/out/catalog.json"
+            fi
           fi
           node release/build_catalog.js \
             --repo "${{ github.repository }}" \
