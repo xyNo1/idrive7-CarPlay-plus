@@ -12,42 +12,41 @@
 ## 简体中文
 
 > [!NOTE]
-> **实车验证状态**：核心 `FullView` 地图投屏（高德地图、Apple Maps 全程路线与纯地图去重补丁）、转向卡、ETA 胶囊、右侧媒体卡片及简体中文菜单已在 **BMW G20（iDrive 7 `MGU P18_23w44.2-1-3` + KOMBI4 仪表 + CarPlay）** 上实测跑通；`v0.9.13` 基于与多媒体背景同源的 KOMBI4 实车单应性标定轮廓（`WING_TOP_Y` / `WING_OUTER_X` / `WING_BOTTOM_Y`）升级全屏遮罩 SDF 曲线以精准贴合双表盘弧度，修复公制模式下「车内温度」默认与原车 `+14.5°C` 重叠的问题，并保留居中标准小地图 (`native`) 正常行车释放 `0x203` 直接显示原厂右侧 BC 卡片（`0x200`）与熄火保活接管机制。在车机安装/调试前请做好配置备份，切勿卸载 `mgu-store` 与 `mgu-deploy` 等基础组件。
+> **实车验证状态（`v0.9.21`）**：全屏透明度羽化地图投屏、中央小地图（原厂 `0x100` + 自绘右侧 BC 卡片）、原厂放大地图模式、GPU 极速重绘车速表（含运动斜体与表显校准）、硬件级精准 BC 按键切换（`0x40` 位锁定，免疫闪远光/转向灯误切）、自动车型/防黑框适配以及简繁英三语菜单均已在 **BMW iDrive 7（MGU + KOMBI4 + CarPlay）** 实车验证通过。在车机安装或调试前请做好配置备份，**切勿卸载 `mgu-store` 与 `mgu-deploy` 等基础组件**。
 
-![Cockpit+ 全屏仪表驾驶舱全景示意](docs/cockpit-overview.png)
-
-**Cockpit+** 是一套完全开源、只读 UDS 采集的 BMW iDrive 7 座舱增强套件。在车机 **MGU Store** 中添加单一开源软件源 `Hyperionism/idrive7-cockpit-plus`，即可一站式安装 `1632px` FullView CarPlay / Android Auto 投屏组件与原生简体中文（`zh-CN`）仪表/HUD 增强界面。
+**Cockpit+** 是一套完全开源、只读 UDS 采集的 BMW iDrive 7 座舱增强套件。在车机 **MGU Store** 中添加单一开源软件源 `Hyperionism/idrive7-cockpit-plus`，即可一站式安装 `1632px` FullView CarPlay / Android Auto 投屏组件与原生简体中文（`zh-CN`）/ 繁体中文（`zh-TW`）/ 英文界面。
 
 ### 核心功能一览
 
-- **两种平滑无锯齿地图模式**（全屏模式支持 `68 / 96（默认）/ 130 px` 边缘柔化调节）：
-  1. **`全屏地图 · 融合双表盘 (fullview_dials`，默认)**：地图扩展至 `y=0..668`（下延至抬高的 ETA 胶囊背后，严格避让 `GEAR_WIN`），由 `cluster-render 2.9.4` 采用与多媒体专辑背景同源的 **KOMBI4 实车单应性标定外沿轮廓 (`WING_TOP_Y` / `WING_OUTER_X` / `WING_BOTTOM_Y`) + C1 连续平滑 SDF**，顶部贴合原车速度/转速上眉弧线自然过渡，两侧柔和衔接 `340..30`、`7..1`、限速与 `1/min x1000` 内沿，同时保留完整外圈车况（车内温度自动避让公制车外温度 `+14.5°C`：燃油车位于 `x=1712`，混动位于 `x=1170`）、5AU 转向卡、ETA 胶囊与右侧多功能卡片。
-  2. **`居中标准小地图 (native)`**：正常行车时彻底释放 `panel 0x203` 并将地图交回原生 `0x100` 槽位（不显示软件重绘右卡，也不渲染 `0x203` 叠层），**直接恢复 100% 原厂右侧 BC 卡片（`slot 0x200`，方向盘 BC 键原生响应）与原厂双表盘/车速**，HUD（`0x323`）继续正常运行；当车辆熄火且处于导航中（`0x100` 被锁）时，自动临时借用 `0x203`（`mask_mode=3`）保活中央地图（同样不重绘右侧卡片），一旦重新点火行车立即释放 `0x203` 并秒回原厂 BC 卡片。
-- **精简导航卡片不重复 & ETA 上移避让**：仪表端复用原厂底部车道栏，**顶部 5AU 区域放置 iOS 转向提示卡（`y=18`）**；**底部 ETA 胶囊默认上移 20 px 至 `y=628`**，熄火显示 `Total km` 总里程时不再重叠。
-- **Cockpit+ 外圈读数稳固保留**：切换为 **`仅外圈车况读数 (map_only)`** 时，油温/水温、12V 电量、混动 HV 电量、刹车力度条、档位与车内温度保留在各自原生外圈位置（`0x203` 关闭右侧卡片与全屏托管）。
-- **Apple Maps 实车专项优化**：通过 `--safe 840x570+396+40`（`280×190 pt @3x`）与纯地图模式 `maps:/car/instrumentcluster/map`（`itemType 1`），开始路线导航时稳定显示全程路径且不弹出苹果自带重复灰底卡片。
-- **驾驶舱核心小组件（`panel 0x203`，严格避让 `GEAR_WIN 1380..1460` 安全区）**：
-  - ① **顶部居中 iOS 转向提示卡**（`guidance_turn_card` at `5AU` pocket）：支持路名与绿色高速出口徽标，触发距离可在菜单设置 `200m / 350m / 500m / 800m / 导航全程常显`。
-  - ② **居中无框数字车速 + 工况双行**（`speed` + `below_speed`）：支持油耗 / 电耗、实时功率 / 转速 / 涡轮增压值，每行可独立关闭或切换无框/半透明底板（居中地图模式下自动隐藏重绘车速以保留原车数字车速）。
-  - ③ **右侧多功能卡片（方向盘 BC 键循环切换）**（`right_widget`）：高清专辑封面媒体卡、行程与动力总成、四轮飞梭胎压胎温与智能异常警报、插混充电完成时间预估。
-  - ④ **底部 ETA 到达胶囊**（`eta_pill`, `y=628`）：实时预计到达时间、剩余时间与剩余里程，未导航时自动隐藏。
-  - ⑤⑥⑦ **外圈车况与底栏读数**：左下角发动机机油温度（冷机蓝字预警）与冷却液/波箱油温；档位 `D1–D8` 紧贴原车 `D` 旁且严格保证 `x ≥ 1461`；车内温度（随制冷/制热自动变色）；只读 DSC 液压刹车力度条/插混回充条；右下角 12V 电瓶 `% / 电压` 与混动 HV 电量显示。
-- **HUD 抬头显示增强（`0x323`）与自由坐标微调工作室**：
-  - 顶部通栏路名与高速出口绿牌、3 行只读车况、前车车距与相对速度、右侧矢量转向箭头与 6 车道引导（原车路口放大图弹出时自动避让 `y ≥ 202` ACC 区）。
-  - 内置 **组件自由位置微调工作室（`LAYOUT_POS`）**：可选 `2 / 10 / 30 px` 步长，对顶部转向卡、ETA 胶囊、数字车速、外圈读数与 HUD 自由调 X/Y 坐标。
-
-![Cockpit+ 地图模式与 HUD 抬头显示布局](docs/map-modes-hud.png)
+- **三种精简仪表地图模式**（由单一地图模式选项直接控制，移除冗余叠加范围开关）：
+  1. **`全屏地图 (fullview_dials`，默认)`**：采用 `cluster-render 2.9.8` **原生视频着色器透明度羽化（SDF Alpha-Feather）**，以透明度渐变为主、黑色遮罩为辅，与 KOMBI4 原生表圈刻度自然融合，底部平滑收敛适度避让原车底栏；支持标准档位及 **`28..160 px` 自定义边缘羽化宽度**；自动启用 GPU 极速重绘车速、右侧 BC 卡片、转向卡、ETA 与外圈车况。
+  2. **`中央小地图 (center_panel)`**：回落宝马原生 `0x100` 梯形地图窗口并保留原车数字车速，呈现纯正原厂观感，同时在 `0x203` 覆盖层**完整保留右侧自绘 BC 卡片、顶部转向卡、底部 ETA 与外圈车况**。
+  3. **`原厂地图模式 (native)`**：全程释放 `panel 0x203`，100% 回归宝马原生 `0x100` 地图与原厂 `0x200` 右侧 BC 卡片（`waze-on-cluster 2.9.4` 自动对原生小地图做适度放大裁切，道路更清晰），同时 HUD（`0x323`）继续正常增强工作。
+- **GPU 极速重绘车速表**：
+  - 接入 `cluster-render` 原生 GPU 文本层（4 字节对齐 R8 字形图集）+ `statusCarSpeed2` 事件直驱刷新，动态响应跟手无拖影。
+  - 支持 **运动斜体 / 运动粗体 / 原厂风格** 三种字体、**4 档字号调节**，以及**可选表显速度偏移**（原厂比例或手动 ±km/h 微调，轻松与原车表显对齐）。
+- **右侧多功能 BC 卡片（极稳不掉线）**：
+  - 支持高清专辑封面与连续歌词媒体卡、行程与动力总成、四轮胎压胎温与智能预警、插混充电完成时间预估。
+  - 锁定左拨杆真正 BC 按键位（`0x40` / `64`），**100% 屏蔽闪远光灯（`0x04`）、左右转向灯、远光常亮、自动远光（HBA）及长按重置行程误触发**；内置 5 秒媒体丢包/语音播报防抖保持，行车稳定不跳页、不闪烁。
+- **丰富底板样式与灵活布局**：
+  - 所有小组件支持多种透亮玻璃/深浅底板样式；顶部 **5AU 转向提示卡**支持**文字与背景板独立控制**；转向卡与底部 **ETA 胶囊**均支持字号与整体尺寸调节。
+  - 内置 **组件自由位置微调工作室（`LAYOUT_POS`）**：可选 `2 / 10 / 30 px` 步长，对转向卡、ETA、车速、外圈读数与 HUD 自由微调 X/Y 坐标。
+- **全自动车型识别与防黑框保护**：
+  - 自动识别 **纯电（BEV）/ 插混（PHEV）/ 燃油车（ICE）** 及不同仪表变体（含刷 M 仪表），自适应启用 `GEAR_WIN` 防黑框保护；涵盖油温/水温、档位 `D1–D8`、随空调变色的车内温度、只读 DSC 刹车力度/动能回收条、12V/HV 电量等完整外圈车况。
+- **HUD 抬头显示增强（`0x323`）与 Apple Maps 纯地图优化**：
+  - HUD 支持中文路名与高速出口绿牌、3 行只读车况、前车车距与相对速度、矢量转向与 6 车道引导（原车路口放大图弹出时自动避让）。
+  - Apple Maps 使用纯地图请求模式，导航全程不弹出苹果重复灰底卡片。
 
 ### 套件组件与版本
 
 | 组件名 | 类型 | 版本 | 说明 |
 | :--- | :--- | :--- | :--- |
-| **`cluster-render`** | 工具 | `2.9.4` | RAMSES 19 + Dcsm2 仪表与 HUD 合成器，支持 `1632x720`、`host_layers` 与实车标定 KOMBI4 表圈轮廓平滑 SDF `mask_mode=1/3` 着色器遮罩（基于 `robertnisipeanu/idrive-apps`） |
-| **`waze-on-cluster`** | 工具 | `2.9.2` | FullView 全屏 CarPlay / AA 地图解码器（`1632x720`、`--safe 840x570+396+40`、`idle_ms=600000` 熄火保活）与 HUD 投影 |
-| **`robertn_waze_cluster`** | 应用 | `0.6.17` | *Maps on cluster* 车机控制界面（已适配识别 `1632x720` 全屏补丁状态） |
+| **`cluster-render`** | 工具 | `2.9.8` | RAMSES 19 + Dcsm2 仪表与 HUD 合成器，支持 `1632x720`、`host_layers`、原生 GPU 文本层与 KOMBI4 透明度羽化着色器遮罩（基于 `robertnisipeanu/idrive-apps`） |
+| **`waze-on-cluster`** | 工具 | `2.9.4` | FullView CarPlay / AA 解码器（`1632x720`、`--safe 840x570+396+40`、熄火保活、`0x100` 原生小地图适度放大裁切）与 HUD 投影 |
+| **`robertn_waze_cluster`** | 应用 | `0.6.17` | *Maps on cluster* 车机控制界面（适配识别 `1632x720` 全屏补丁状态） |
 | **`mgu-render`** | 工具 *（可选）* | `0.6.26` | OpenGL ES 2 GPU 渲染守护进程（源自 `robertnisipeanu/mgu-store`） |
 | **`cockpit-fullview`** | 工具 | `1.0.0` | 自动可逆修复旧版 `cluster-render.local.conf` 槽位冲突并禁用重叠原生 C++ 浮窗 |
-| **`id7_cockpit_plus`** | 应用 | `0.9.13` | **Cockpit+ 主程序**：与多媒体背景同源标定的平滑 SDF 全屏融合双表盘地图、居中模式释放 `0x203` 回归原厂右侧 BC 卡片（含熄火保活接管与点火自动恢复）、公制车内温度避让、5AU 顶置转向卡、ETA 避让总里程、全套外圈/HUD 控件 |
+| **`id7_cockpit_plus`** | 应用 | `0.9.21` | **Cockpit+ 主程序**：透明度羽化全屏地图、原厂感中央小地图（保留自绘 BC）、GPU 极速车速与偏移校准、`0x40` 精准 BC 切换、自动车型与防黑框适配、简繁英三语与 HUD 增强 |
 
 ### 通过 MGU Store 安装（Releases 源）
 
@@ -62,15 +61,15 @@
 
 > [!IMPORTANT]
 > - 切勿卸载 **`mgu-store`** 和 **`mgu-deploy`**。
-> - 如果此前曾通过第三方安装包/其他源安装过 `cluster-render`，请在 MGU Store 的 **Sources** 中**暂时仅保留 `Hyperionism/idrive7-cockpit-plus` 一个包含 `cluster-render` 的软件源**再点击安装/更新，即可平滑升级至 `2.9.4`。
+> - 如果此前曾通过其他源安装过 `cluster-render（仪表盘渲染器）` / `waze-on-cluster（地图仪表显示）`，请在 MGU Store 的 **Sources** 中**暂时仅保留 `Hyperionism/idrive7-cockpit-plus` 这一个包含这些组件的源，删除应用商店自带的默认源：`robertnisipeanu/idrive-apps`，装好之后再加回来。当后面遇到无法更新本应用的情况时，重复操作删掉这个源**，再点击更新，即可平滑升级至最新版 `cluster-render 2.9.8` 与 `waze-on-cluster 2.9.4`。
 
 ### 本地构建、测试与桌面模拟器
 
 ```sh
-# 1. 使用 stub-SDK 构建简体中文安装包
-python3 vendor/cauliflowermossgrape-idrive7-apps/kit/tools/build.py --app-root . --language zh-CN --stub-sdk id7_cockpit_plus
+# 1. 使用 stub-SDK 构建安装包
+python3 vendor/cauliflowermossgrape-idrive7-apps/kit/tools/build.py --app-root . --stub-sdk id7_cockpit_plus
 
-# 2. 运行全部单元测试（核心 30 项 + 伴侣工具/中文包/Schema 2 目录 9 项）
+# 2. 运行全部单元测试（核心 33 项 + 伴侣工具/语言包/Schema 2 目录 9 项）
 REQUIRE_DIST=1 node test/run_tests.js
 node test/fullview_companion_test.js
 
@@ -85,36 +84,39 @@ npm run bench
 ## English
 
 > [!NOTE]
-> **Real-Vehicle Verified Base + v0.9.13 Calibrated Bezel SDF (`2.9.4`), Metric Cabin Temp Fix & Stock BC Restoration (`0x200`)**: Core `1632px` FullView CarPlay projection (AMAP & Apple Maps full-route with pure map-only `itemType 1`), turn card, ETA pill, right-wing media widget, and `zh-CN` UI have been verified on a physical **BMW G20 (iDrive 7 `MGU P18_23w44.2-1-3`, KOMBI4, CarPlay)**. `v0.9.13` unifies FullView (`cluster-render 2.9.4`, `mask_mode=1`) onto the same homography-calibrated KOMBI4 outer bezel contour (`WING_TOP_Y` / `WING_OUTER_X` / `WING_BOTTOM_Y`) used by `buildStockBackdrop`, eliminates Metric `cabin_temp` overlap against stock `+14.5°C` (`x=1712` ICE, `x=1170` Metric PHEV), and keeps Center Small Map (`native`) releasing `panel 0x203` during driving so BMW's genuine stock BC card (`slot 0x200`) and native gauges show cleanly (with temporary `mask_mode=3` rescue during engine-off standby).
+> **Real-Vehicle Verified (`v0.9.21`)**: Transparency-feathered FullView map projection, OEM-style Center Small Map (`0x100` map + Cockpit+ right BC widgets), zoomed Pure Stock mode, GPU-accelerated speedometer (sport fonts + optional speed offset), hardware-verified `0x40` BC stalk detection (100% immune to flash-to-pass high-beam and turn signals), adaptive BEV/PHEV/ICE & anti-blackbox protection, and `zh-CN` / `zh-TW` / `en` localization have been verified on **BMW iDrive 7 (MGU + KOMBI4 + CarPlay)**. Always back up your configuration and **never uninstall `mgu-store` or `mgu-deploy`**.
 
-![Cockpit+ KOMBI4 Overview Diagram](docs/cockpit-overview.png)
-
-**Cockpit+** is an open-source, read-only UDS **BMW iDrive 7 (MGU / KOMBI4 + HUD)** FullView navigation and digital cockpit suite built for **MGU Store (Releases feed)**. Adding **`Hyperionism/idrive7-cockpit-plus`** provides every component needed for `1632px` CarPlay / Android Auto cluster projection together with calibrated cluster & HUD telemetry widgets.
+**Cockpit+** is an open-source, read-only UDS **BMW iDrive 7 (MGU / KOMBI4 + HUD)** FullView navigation and digital cockpit suite packaged for **MGU Store (Releases feed)**. Adding **`Hyperionism/idrive7-cockpit-plus`** delivers `1632px` CarPlay / Android Auto cluster projection alongside calibrated KOMBI4 & HUD widgets.
 
 ### Key Features
 
-- **Two KOMBI4 Map Modes** (`68 / 96 (default) / 130 px` feather width in FullView):
-  1. **`FullView Map (fullview_dials`, default)**: Extends the hosted map vertically across `y=0..668` while `cluster-render 2.9.4` evaluates a C1-continuous analytic SDF derived from the same homography-calibrated KOMBI4 outer bezel contour (`WING_TOP_Y` / `WING_OUTER_X` / `WING_BOTTOM_Y`) used by the media album-art backdrop, softly feathering over the inner numeral edges (`340..30`, `7..1`, limit sign, `1/min x1000`), paired with all `0x203` outer vitals (including non-overlapping Metric `cabin_temp` at `x=1712` ICE / `x=1170` PHEV), 5AU turn card, raised ETA pill, frameless speed, and BC right-wing widget.
-  2. **`Center Small Map (native)`**: Completely releases `panel 0x203` and unhosts back to `slot 0x100` during normal driving (disabling software right card & `0x203` overlays) so BMW's **genuine stock right-wing BC card (`slot 0x200`)** and stock speed/gauges work 100% natively while HUD (`0x323`) keeps running. When the engine is OFF during routing (`0x100` locked), `panel 0x203` (`mask_mode=3`, without software right card) temporarily keeps the center map alive, then automatically releases `0x203` as soon as the engine restarts.
-- **Outer Vitals Preservation**: Switching `clusterSlotMode` to **Outer Vitals Only (`map_only`)** keeps coolant/oil, 12V, HV SoC, brake rail, `D1–D8`, cabin temp, and below-speed telemetry in their original outer `0x203` positions while hiding the right widget and fullview host.
-- **Apple Maps Pure Map-Only Route Fix**: Uses `--safe 840x570+396+40` (`280×190 pt @3x`) and `maps:/car/instrumentcluster/map` (`itemType 1`) so active Apple Maps routes stay rendered without duplicate grey turn cards.
-- **Calibrated KOMBI4 Panel (`0x203`) & HUD (`0x323`) Widgets**:
-  - **Navigation Overlays**: Top-center **iOS turn card** in the `5AU` pocket (`760, 18, 400x96`, `200m–800m` or always-on, with highway exit shield) + raised bottom **ETA capsule** (`760, 628, 400x46`, clear of `Total km`).
-  - **Powertrain, Media & Alerts**: Frameless **digital speed** + per-line **efficiency/RPM/boost** vitals, **BC-cyclable right-wing widget** (album art media, trip/powertrain, 4-wheel TPMS & smart anomaly alerts, PHEV charging finish prognosis), `D1–D8` gear strictly clear of `GEAR_WIN (1380..1460)`, HVAC-colored cabin temp, read-only DSC brake rail, and 12V/HV SoC.
-  - **HUD (`0x323`) & Position Studio**: CJK street + green highway exit banner, lead-car headway (`1.8s / dist / delta`), 3-line vitals, vector HUD navigation that auto-yields on OEM intersection mini-maps, plus an in-car **Widget Position Studio (`2 / 10 / 30 px` free X/Y adjustment)**.
-
-![Cockpit+ Map Modes and HUD Layout](docs/map-modes-hud.png)
+- **Three Streamlined Map Modes** (single unified selector, no redundant slot toggle):
+  1. **`FullView Map (fullview_dials`, default)**: Uses `cluster-render 2.9.8`'s **transparency-first analytic KOMBI4 bezel SDF shader** for smooth, natural dial blending and gentle bottom clearance, with preset and custom **`28..160 px`** feather widths, auto-enabling the GPU speedometer, right-wing BC cards, turn card, ETA pill, and outer vitals.
+  2. **`Center Small Map (center_panel)`**: Unhosts the map cleanly to BMW's native `0x100` trapezoid slot with the native OEM digital speed readout while keeping **Cockpit+'s self-drawn right BC cards, top turn card, bottom ETA pill, and outer vitals** active on `0x203`.
+  3. **`Pure Stock Map (native)`**: Releases `panel 0x203` completely for genuine stock `0x100` map (with `waze-on-cluster 2.9.4`'s ~1.33x centered zoom crop) and stock `0x200` BC card, while HUD (`0x323`) remains active.
+- **GPU-Accelerated Speedometer**:
+  - Uses `cluster-render`'s native GPU text layer (4-byte aligned R8 glyph atlas) + event-driven `statusCarSpeed2` updates for crisp, low-latency speed readouts.
+  - Configurable **Sport Italic / Sport Bold / OEM** fonts, **4 size scales**, and optional **speed display offset compensation** (OEM curve or manual ±km/h).
+- **Rock-Solid Right-Wing BC Widget**:
+  - Media card (album art & continuous lyrics), trip/powertrain, 4-wheel TPMS with smart anomaly alerts, and PHEV charging finish prognosis.
+  - Strict hardware-verified **bit `0x40` (64)** BC stalk edge detection completely eliminates false triggers from flash-to-pass (`0x04`), turn indicators, steady high beam, HBA, and long-press trip resets, paired with a 5-second anti-flicker hold for transient CarPlay voice/packet drops.
+- **Customizable Glass Plates, Sizing & Position Studio**:
+  - Multiple translucent glass / minimal backdrop plate styles across all widgets; independent turn-card text and backdrop toggles; scalable ETA and turn cards; in-car **Widget Position Studio (`LAYOUT_POS`, `2 / 10 / 30 px`)**.
+- **Adaptive Vehicle & Anti-Blackbox Protection**:
+  - Auto-detects **BEV / PHEV / ICE** and cluster variants (including coded M-cluster) to protect `GEAR_WIN` automatically, alongside oil/coolant temps, `D1–D8` gear, HVAC-colored cabin temp, read-only DSC brake/regen bar, and 12V/HV SoC.
+- **HUD (`0x323`) & Apple Maps Pure Map-Only Mode**:
+  - CJK street & highway exit banner, lead-car headway, 3-line vitals, vector HUD navigation that yields on OEM junction mini-maps, and pure map-only Apple Maps routing without duplicate grey cards.
 
 ### Components
 
 | Component | Kind | Version | Purpose |
 | :--- | :--- | :--- | :--- |
-| **`cluster-render`** | Tool | `2.9.4` | Shared RAMSES 19 + Dcsm2 cluster/HUD compositor with `1632x720`, `host_layers`, and calibrated KOMBI4 bezel SDF `mask_mode=1/3` cutouts |
-| **`waze-on-cluster`** | Tool | `2.9.2` | FullView CarPlay / AA H.264 decoder (`1632x720`, `--safe 840x570+396+40`, `idle_ms=600000` standby keep-alive) + HUD projection |
-| **`robertn_waze_cluster`** | App | `0.6.17` | *Maps on Cluster* iDrive UI (updated to recognize `1632x720` FullView patching) |
+| **`cluster-render`** | Tool | `2.9.8` | RAMSES 19 + Dcsm2 cluster/HUD compositor with `1632x720`, `host_layers`, native GPU text layers & transparency-feathered KOMBI4 bezel SDF shader |
+| **`waze-on-cluster`** | Tool | `2.9.4` | FullView CarPlay / AA H.264 decoder (`1632x720`, `--safe 840x570+396+40`, standby keep-alive, centered `0x100` zoom crop) + HUD projection |
+| **`robertn_waze_cluster`** | App | `0.6.17` | *Maps on Cluster* iDrive UI (recognizes `1632x720` FullView patching) |
 | **`mgu-render`** | Tool *(optional)* | `0.6.26` | 60 fps OpenGL ES 2 GPU renderer daemon (from `robertnisipeanu/mgu-store`) |
 | **`cockpit-fullview`** | Tool | `1.0.0` | Reversibly repairs conflicting `cluster-render.local.conf` overrides and disables overlapping native C++ pods |
-| **`id7_cockpit_plus`** | App | `0.9.13` | **Cockpit+**: calibrated KOMBI4 bezel SDF FullView (`mask_mode=1`), Center Small Map releasing `0x203` for genuine stock `0x200` BC card + engine-off standby rescue (`mask_mode=3`), non-overlapping Metric cabin temp, 5AU top turn card, raised ETA pill, HUD nav & Position Studio |
+| **`id7_cockpit_plus`** | App | `0.9.21` | **Cockpit+**: alpha-feathered FullView, OEM-style `0x100` Center Small Map + BC cards, GPU speedometer + offset, `0x40` BC cycling, adaptive vehicle/anti-blackbox, `zh-CN`/`zh-TW`/`en`, HUD nav & Position Studio |
 
 ### Install via MGU Store (Releases Feed)
 
@@ -129,7 +131,7 @@ npm run bench
 ### Local Build & Test
 
 ```sh
-python3 vendor/cauliflowermossgrape-idrive7-apps/kit/tools/build.py --app-root . --language zh-CN --stub-sdk id7_cockpit_plus
+python3 vendor/cauliflowermossgrape-idrive7-apps/kit/tools/build.py --app-root . --stub-sdk id7_cockpit_plus
 REQUIRE_DIST=1 node test/run_tests.js
 node test/fullview_companion_test.js
 npm run bench
