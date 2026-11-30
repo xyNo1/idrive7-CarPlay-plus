@@ -2,7 +2,7 @@
   "id": "id7_cockpit_plus",
   "title": "Cockpit+",
   "description": "Cockpit+ for BMW iDrive 7 (KOMBI4 + HUD): calibrated KOMBI4 bezel SDF FullView with 340/7 halo & custom fade width, symmetric Center Small Map (0x203), Pure Stock 0x100+0x200 mode, smooth BC card cycling, raised 5AU turn card & ETA pill, and bold HUD navigation",
-  "version": "0.9.21",
+  "version": "0.9.22",
   "autostart": true,
   "license": "GPL-3.0-only",
   "vendor": "idrive7-cockpit-plus",
@@ -411,6 +411,7 @@
         "mapBezelFeather",
         "mapBezelFeatherCustomPx",
         "clusterTurnCard",
+        "turnCardPosition",
         "turnCardTriggerM",
         "turnCardAlign",
         "turnCardScale",
@@ -580,6 +581,7 @@
       "label": "Display target",
       "type": "choice",
       "default": "cluster",
+      "reset": 1,
       "options": [
         [
           "both",
@@ -667,6 +669,7 @@
       "label": "Lead-car headway (HUD)",
       "type": "choice",
       "default": "off",
+      "reset": 1,
       "options": [
         [
           "full",
@@ -777,6 +780,7 @@
       "label": "HUD Line 3 (bottom)",
       "type": "choice",
       "default": "off",
+      "reset": 1,
       "options": [
         [
           "brake",
@@ -816,7 +820,8 @@
       "key": "cabinTempDisplay",
       "label": "Cabin temperature (left of ambient)",
       "type": "bool",
-      "default": true
+      "default": false,
+      "reset": 1
     },
     {
       "key": "hvSocGauge",
@@ -828,8 +833,8 @@
       "key": "cornerRightDisplay",
       "label": "Bottom-right indicator",
       "type": "choice",
-      "default": "auto",
-      "reset": 2,
+      "default": "off",
+      "reset": 3,
       "options": [
         [
           "auto",
@@ -869,7 +874,8 @@
       "key": "cornerLeftDisplay",
       "label": "Bottom-left temperatures",
       "type": "choice",
-      "default": "oil_cool",
+      "default": "off",
+      "reset": 1,
       "options": [
         [
           "oil_cool",
@@ -889,7 +895,8 @@
       "key": "belowSpeedLine1",
       "label": "Below speed Line 1 (top)",
       "type": "choice",
-      "default": "efficiency",
+      "default": "off",
+      "reset": 1,
       "options": [
         [
           "efficiency",
@@ -905,7 +912,8 @@
       "key": "belowSpeedLine2",
       "label": "Below speed Line 2 (bottom)",
       "type": "choice",
-      "default": "power",
+      "default": "off",
+      "reset": 1,
       "options": [
         [
           "power",
@@ -971,6 +979,7 @@
       "label": "Friction brake indicator",
       "type": "choice",
       "default": "off",
+      "reset": 1,
       "options": [
         [
           "bar_num",
@@ -1119,6 +1128,7 @@
       "label": "Vehicle type",
       "type": "choice",
       "default": "ice",
+      "reset": 1,
       "options": [
         [
           "auto",
@@ -1291,15 +1301,32 @@
     },
     {
       "key": "clusterTurnCard",
-      "label": "Top-center iOS turn card (5AU pocket)",
+      "label": "Cluster turn & lane card",
       "type": "bool",
       "default": true
+    },
+    {
+      "key": "turnCardPosition",
+      "label": "Turn card position",
+      "type": "choice",
+      "default": "right_bc",
+      "options": [
+        [
+          "right_bc",
+          "Right BC wing (with lane guidance)"
+        ],
+        [
+          "top_center",
+          "Top-center (5AU pocket)"
+        ]
+      ]
     },
     {
       "key": "turnCardTriggerM",
       "label": "Turn card trigger distance",
       "type": "choice",
-      "default": "350",
+      "default": "always",
+      "reset": 1,
       "options": [
         [
           "200",
@@ -1544,7 +1571,8 @@
       "key": "speedFontStyle",
       "label": "Speed font style",
       "type": "choice",
-      "default": "sport_italic",
+      "default": "sport_bold",
+      "reset": 1,
       "options": [
         [
           "sport_italic",
@@ -1564,7 +1592,8 @@
       "key": "speedScale",
       "label": "Speed overlay size",
       "type": "choice",
-      "default": "standard",
+      "default": "compact",
+      "reset": 1,
       "options": [
         [
           "compact",
@@ -1588,7 +1617,8 @@
       "key": "speedPlate",
       "label": "Speed overlay background",
       "type": "choice",
-      "default": "none",
+      "default": "glass_frost",
+      "reset": 1,
       "options": [
         [
           "none",

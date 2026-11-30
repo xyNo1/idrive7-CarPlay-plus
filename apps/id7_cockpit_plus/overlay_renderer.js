@@ -35,7 +35,7 @@ const {
 } = require('./units');
 const {
     NW: HUD_NAV_W, NH: HUD_NAV_H, ROAD_W: HUD_ROAD_W, ROAD_H: HUD_ROAD_H,
-    drawHudNav, drawHudRoadBanner, drawExitBadge, measureExitBadge, hudNavKey, hudRoadKey,
+    drawHudNav, drawHudRoadBanner, drawExitBadge, measureExitBadge, drawLaneRow, hudNavKey, hudRoadKey,
 } = require('./hud_nav_renderer');
 const { drawArrow } = require('./redline_hud_nav');
 const { metres } = require('./redline_nav');
@@ -216,6 +216,8 @@ const RIGHT_WIDGET_BASE = { x: 1244, y: 88, w: 536, h: 520 };
 const SPEED_BASE = { x: 356, y: 314, w: 252, h: 116 };
 // Top-center 5AU camera pocket iOS turn card (stock OEM KOMBI4 already renders bottom lane bar)
 const TURN_CARD_BASE = { x: 760, y: 18, w: 400, h: 96 };
+// Right-wing BC pocket turn + lane guidance card (replaces right_widget while routing)
+const TURN_CARD_RIGHT_BC_BASE = { x: 1296, y: 274, w: 380, h: 152 };
 // Bottom-center iOS arrival ETA capsule (lifted +20px to clear parked 'Total ... km' odometer row)
 const ETA_PILL_BASE = { x: 760, y: 628, w: 400, h: 46 };
 
@@ -1502,26 +1504,38 @@ class OverlayRenderer {
             }
             this.lastSummary.speedGpuText = Boolean(this._speedGpu && this._speedGpu.visible);
 
-            // 1a3. Top-Center 5AU Pocket iOS Turn Card (760..1160, 18..114 by default; scalable & alignable above GEAR_WIN)
+            // 1a3. Top-Center 5AU Pocket or Right-Wing BC iOS Turn (+ Lane Guidance) Card
+            const turnCardInRightBc = s.turnCardPosition === 'right_bc';
             if (showClusterTurnCard) {
                 const tcNx = clamp(Number(s.turnCardNudgeX) || 0, -520, 520);
                 const tcNy = clamp(Number(s.turnCardNudgeY) || 0, -18, 500);
                 const tcCustom = Boolean(layoutState && layoutState.customKeys && layoutState.customKeys.guidance_turn_card);
-                const tcW = Math.round(TURN_CARD_BASE.w * turnCardScale);
-                const tcH = Math.round(TURN_CARD_BASE.h * turnCardScale);
-                const tcScaledBase = {
-                    x: 960 - Math.round(tcW / 2),
-                    y: TURN_CARD_BASE.y,
-                    w: tcW,
-                    h: tcH,
-                };
-                const tcRect = resolveWidgetRect(layoutState, 'guidance_turn_card', tcCustom ? TURN_CARD_BASE : tcScaledBase, cx + tcNx, cy + tcNy, {
-                    minX: 220, maxX: 1740 - tcScaledBase.w, minY: 0, maxY: 540,
+                const baseDef = turnCardInRightBc ? TURN_CARD_RIGHT_BC_BASE : TURN_CARD_BASE;
+                const tcW = Math.round(baseDef.w * turnCardScale);
+                const tcH = Math.round(baseDef.h * turnCardScale);
+                const tcScaledBase = turnCardInRightBc
+                    ? {
+                        x: (TURN_CARD_RIGHT_BC_BASE.x + Math.round(TURN_CARD_RIGHT_BC_BASE.w / 2)) - Math.round(tcW / 2),
+                        y: (TURN_CARD_RIGHT_BC_BASE.y + Math.round(TURN_CARD_RIGHT_BC_BASE.h / 2)) - Math.round(tcH / 2),
+                        w: tcW,
+                        h: tcH,
+                    }
+                    : {
+                        x: 960 - Math.round(tcW / 2),
+                        y: TURN_CARD_BASE.y,
+                        w: tcW,
+                        h: tcH,
+                    };
+                const tcRect = resolveWidgetRect(layoutState, 'guidance_turn_card', tcCustom ? baseDef : tcScaledBase, cx + tcNx, cy + tcNy, {
+                    minX: 220,
+                    maxX: (turnCardInRightBc ? 1840 : 1740) - tcScaledBase.w,
+                    minY: 0,
+                    maxY: turnCardInRightBc ? (600 - tcScaledBase.h) : 540,
                 });
                 const lTc = this._ensureOrLocal('guidance_turn_card', Object.assign({ target: 'panel', visible: true, z: 15 }, tcRect));
-                const tk = [hudNavKey(turnCardGuide), turnCardPlate, turnCardAlign, turnCardTextOffsetX, tcRect.w + 'x' + tcRect.h, getLanguage()].join('|');
+                const tk = [hudNavKey(turnCardGuide), turnCardPlate, turnCardAlign, turnCardTextOffsetX, tcRect.w + 'x' + tcRect.h, turnCardInRightBc ? 1 : 0, getLanguage()].join('|');
                 if (tk !== lTc._renderedKey || (this.cr && !lTc.prevBuf)) {
-                    this._paintClusterTurnCard(lTc.cv, turnCardGuide, units, turnCardPlate, turnCardScale, turnCardAlign, turnCardTextOffsetX);
+                    this._paintClusterTurnCard(lTc.cv, turnCardGuide, units, turnCardPlate, turnCardScale, turnCardAlign, turnCardTextOffsetX, turnCardInRightBc);
                     lTc._renderedKey = tk;
                 }
                 this._setVisible('guidance_turn_card', true);
@@ -1673,8 +1687,8 @@ class OverlayRenderer {
                 this._setVisible('hv_soc_gauge', false);
             }
 
-            // 1f. Zone 6: Right-Wing Charging / Media / Trip / TPMS Widget (LOCKED at calibrated chyiz v0.9.3 geometry)
-            if (rightWidgetPage !== 'off') {
+            // 1f. Zone 6: Right-Wing Charging / Media / Trip / TPMS Widget (auto-yields when right_bc turn card is active)
+            if (rightWidgetPage !== 'off' && !(showClusterTurnCard && turnCardInRightBc)) {
                 const rwRect = {
                     x: clamp(RIGHT_WIDGET_BASE.x + cx, 1232, 1256),
                     y: clamp(RIGHT_WIDGET_BASE.y + cy, 86, 96),
@@ -3001,11 +3015,11 @@ class OverlayRenderer {
             drawTxt(cv, valStr, cx, digitY, sz, COL.white, { font: fKey, align: 'center' });
         }
         if (unitStr) {
-            drawTxt(cv, unitStr, cx, Math.min(cv.h - (plateOn ? 6 : 4), digitY + Math.round(unitSz * 1.35)), unitSz, COL.dim, { font: 'bold', align: 'center' });
+            drawTxt(cv, unitStr, cx, Math.min(cv.h - (plateOn ? 6 : 4), digitY + Math.round(unitSz * 1.35)), unitSz, plateOn ? '#dbe7f5' : COL.dim, { font: 'bold', align: 'center' });
         }
     }
 
-    _paintClusterTurnCard(cv, guide, units, plateOpt, scaleOpt, alignOpt, textOffsetXOpt) {
+    _paintClusterTurnCard(cv, guide, units, plateOpt, scaleOpt, alignOpt, textOffsetXOpt, inRightBc) {
         cv.clear(COL.clear);
         if (!guide) return false;
 
@@ -3015,6 +3029,8 @@ class OverlayRenderer {
         const sc = clamp(Number(scaleOpt) || 1.0, 0.75, 1.45);
         const alignMode = (alignOpt === 'center' || alignOpt === 'left') ? alignOpt : 'auto_fit';
         const txtOff = clamp(Math.round(Number(textOffsetXOpt) || 0), -80, 80);
+        const hasLanes = Boolean(guide.lanes && Array.isArray(guide.lanes.lanes) && guide.lanes.lanes.length > 0);
+        const showLaneBand = Boolean(hasLanes && (inRightBc || cv.h >= 120));
 
         const padX = Math.max(10, Math.round(14 * sc));
         const arrowSlotW = Math.round(52 * sc);
@@ -3050,31 +3066,35 @@ class OverlayRenderer {
         const roadW = cv.textWidth(rFit.text, rFit.size, { font: 'bold' });
         const contentTextW = Math.max(topRowW, roadW);
 
-        const boxW = alignMode === 'auto_fit'
+        const boxW = (alignMode === 'auto_fit' && !inRightBc)
             ? clamp(padX * 2 + arrowSlotW + innerGap + contentTextW + 8, Math.min(cv.w, Math.round(190 * sc)), cv.w)
             : cv.w;
         const boxX = Math.round((cv.w - boxW) / 2);
 
+        const topH = showLaneBand ? Math.round(cv.h * 0.60) : (inRightBc ? Math.min(cv.h, Math.round(104 * sc)) : cv.h);
+        const boxH = showLaneBand ? cv.h : topH;
+        const boxY = Math.round((cv.h - boxH) / 2);
+
         if (plateStyle !== 'none') {
             paintNaturalGlassPlate(cv, Math.max(12, Math.round(18 * sc)), {
                 style: plateStyle,
-                box: { x: boxX, y: 0, w: boxW, h: cv.h },
+                box: { x: boxX, y: boxY, w: boxW, h: boxH },
             });
         }
 
         const arrowCx = boxX + padX + Math.round(arrowSlotW * 0.44);
-        const arrowCy = Math.round(cv.h / 2);
-        const arrowScale = Math.min(1.25, Math.max(0.62, (cv.h - Math.round(14 * sc)) / 96));
+        const arrowCy = boxY + Math.round(topH / 2);
+        const arrowScale = Math.min(1.25, Math.max(0.62, (topH - Math.round(14 * sc)) / 96));
         drawArrow(cv, guide, arrowCx, arrowCy, arrowScale, [244, 248, 255, 255], [108, 126, 150, 225]);
 
         const rxBase = boxX + padX + arrowSlotW + innerGap;
         const rightEdge = boxX + boxW - padX;
         if (badge) {
-            drawExitBadge(cv, badge, rightEdge - bw, Math.max(6, Math.round(14 * sc)), badgeH, badgeFont);
+            drawExitBadge(cv, badge, rightEdge - bw, boxY + Math.max(6, Math.round(14 * sc)), badgeH, badgeFont);
         }
 
-        const distY = Math.round(cv.h * 0.46);
-        const roadY = Math.round(cv.h * 0.80);
+        const distY = boxY + Math.round(topH * 0.46);
+        const roadY = boxY + Math.round(topH * 0.80);
 
         if (alignMode === 'center') {
             const availEnd = rightEdge - (bw ? (bw + badgeGap) : 0);
@@ -3099,6 +3119,28 @@ class OverlayRenderer {
                 drawTxt(cv, unitStr, rx + dw + unitGap, distY - Math.max(1, Math.round(2 * sc)), unitFont, '#7dc4ff', { font: 'bold', align: 'left' });
             }
             drawTxt(cv, rFit.text, rx, roadY, rFit.size, '#dbe7f5', { font: 'bold', align: 'left' });
+        }
+
+        if (showLaneBand) {
+            const divY = boxY + topH + 1;
+            cv.fillRect(boxX + padX, divY, Math.max(20, boxW - padX * 2), 1, [255, 255, 255, 42]);
+            const laneBandH = Math.max(24, boxH - topH - 8);
+            const laneCy = divY + Math.round(laneBandH / 2) + 1;
+            drawLaneRow(
+                cv,
+                guide.lanes,
+                boxX + Math.round(boxW / 2),
+                laneCy,
+                [244, 248, 255, 255],
+                [132, 148, 170, 175],
+                [80, 196, 255, 255],
+                {
+                    maxW: Math.max(80, boxW - padX * 2),
+                    cellMaxW: Math.max(24, Math.round(38 * sc)),
+                    h: Math.max(22, Math.min(laneBandH - 10, Math.round(34 * sc))),
+                    underlineAlpha: 0.9,
+                }
+            );
         }
         return true;
     }
