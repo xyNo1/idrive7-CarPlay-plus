@@ -8,7 +8,7 @@ on:
         required: false
         default: ""
       reuse_native_from:
-        description: "Fast release: reuse prebuilt native packages from an existing tag (e.g. v0.9.21); leave blank to rebuild via Docker"
+        description: "Fast release: tag or owner/repo@tag to reuse prebuilt native packages (e.g. Hyperionism/idrive7-cockpit-plus-test@v0.9.22); blank rebuilds via Docker"
         required: false
         default: ""
   push:
@@ -79,9 +79,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          REUSE_TAG="${{ github.event.inputs.reuse_native_from }}"
+          REUSE_SPEC="${{ github.event.inputs.reuse_native_from }}"
+          if [[ "$REUSE_SPEC" == *"@"* ]]; then
+            REUSE_REPO="${REUSE_SPEC%@*}"
+            REUSE_TAG="${REUSE_SPEC#*@}"
+          else
+            REUSE_REPO="${{ github.repository }}"
+            REUSE_TAG="$REUSE_SPEC"
+          fi
           rm -rf /tmp/up/reused && mkdir -p /tmp/up/reused
-          gh release download "$REUSE_TAG" --dir /tmp/up/reused
+          gh release download "$REUSE_TAG" --repo "$REUSE_REPO" --dir /tmp/up/reused
           node -e "
             const fs = require('fs');
             const src = JSON.parse(fs.readFileSync('/tmp/up/reused/catalog.json', 'utf8'));
@@ -89,7 +96,7 @@ jobs:
             src.components = (src.components || []).filter(c => c && !skip.has(c.id));
             fs.writeFileSync('/tmp/up/reused/native-catalog.json', JSON.stringify(src, null, 2) + '\n');
             console.log('Reused native components from ' + process.argv[1] + ':', src.components.map(c => c.id + '@' + c.version).join(', '));
-          " "$REUSE_TAG"
+          " "${REUSE_REPO}@${REUSE_TAG}"
           ls -lh /tmp/up/reused
 
       - name: Fetch, patch & build open-source native MGU components (cluster-render, waze-on-cluster, mgu-render)
