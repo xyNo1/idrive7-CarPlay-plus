@@ -18,7 +18,7 @@ const UPSTREAM_PINS = {
   idriveAppsCommit: '9da968c8644ef4f6bcce174b0836f9f24d8db7fb',
   mguStoreRepo: 'robertnisipeanu/mgu-store',
   mguStoreCommit: '37702a880f1ed5fd346f4c944127fb276920be9c',
-  clusterRenderVersion: '2.9.10',
+  clusterRenderVersion: '2.9.11',
   wazeOnClusterVersion: '2.9.5',
   robertnWazeAppVersion: '0.6.17',
   mguRenderVersion: '0.6.26'
@@ -101,16 +101,16 @@ const MASK_VIDEO_SHADERS_CPP = [
   '                float invSec;',
   '                if (wy <= 360.0) {',
   '                    float u = clamp((360.0 - wy) * (1.0 / 237.0), 0.0, 1.4);',
-  '                    halfW = 808.0 + u * (-42.11 + u * (-230.84 + u * (172.68 - 157.64 * u)));',
+  '                    halfW = 804.0 + u * (-68.0 + u * (-208.0 + u * (155.0 - 140.0 * u)));',
   '                    invSec = clamp(0.9935 + u * (-0.4654 - 0.1617 * u), 0.25, 1.0);',
   '                } else {',
   '                    float v = clamp((wy - 360.0) * (1.0 / 239.0), 0.0, 1.4);',
-  '                    halfW = 808.0 + v * (-30.44 + v * (-144.06 + 18.44 * v));',
-  '                    invSec = clamp(1.0045 + v * (-0.3488 + 0.0061 * v), 0.60, 1.0);',
+  '                    halfW = 804.0 + v * (-24.0 + v * (-106.0 + 14.0 * v));',
+  '                    invSec = clamp(1.0045 + v * (-0.3000 + 0.0061 * v), 0.65, 1.0);',
   '                }',
   '                float sdSide = (ax - halfW) * invSec;',
-  '                float tTop = max(0.0, (ax - 240.0) * (1.0 / 460.0));',
-  '                float topY = 86.0 + 48.0 * tTop * tTop;',
+  '                float tTop = max(0.0, (ax - 220.0) * (1.0 / 480.0));',
+  '                float topY = 96.0 + 38.0 * tTop * tTop;',
   '                float sdTop = topY - wy;',
   '                float tBot = clamp(ax * (1.0 / 560.0), 0.0, 1.0);',
   '                float botY = 606.0 - 8.0 * tBot * tBot;',
@@ -120,7 +120,7 @@ const MASK_VIDEO_SHADERS_CPP = [
   '                float fSide = fPx * (1.0 + 0.35 * dayBoost);',
   '                float fTop = clamp(fPx * (0.85 + 0.25 * dayBoost), 24.0, 92.0);',
   '                float fBot = clamp(fPx * 0.85, 28.0, 64.0);',
-  '                float kCorner = clamp(38.0 / fPx, 0.55, 1.35);',
+  '                float kCorner = clamp(36.0 / fPx, 0.55, 1.35);',
   '                float nd = -smin_m(-(sdSide / fSide), -(sdTop / fTop), kCorner);',
   '                nd = -smin_m(-nd, -(sdBot / fBot), 0.55);',
   '                ma = 1.0 - smoothstep(-1.0, 0.0, nd);',
@@ -191,16 +191,16 @@ const MASK_VIDEO_SHADERS_CPP = [
   '                float invSec;',
   '                if (wy <= 360.0) {',
   '                    float u = clamp((360.0 - wy) * (1.0 / 237.0), 0.0, 1.4);',
-  '                    halfW = 808.0 + u * (-42.11 + u * (-230.84 + u * (172.68 - 157.64 * u)));',
+  '                    halfW = 804.0 + u * (-68.0 + u * (-208.0 + u * (155.0 - 140.0 * u)));',
   '                    invSec = clamp(0.9935 + u * (-0.4654 - 0.1617 * u), 0.25, 1.0);',
   '                } else {',
   '                    float v = clamp((wy - 360.0) * (1.0 / 239.0), 0.0, 1.4);',
-  '                    halfW = 808.0 + v * (-30.44 + v * (-144.06 + 18.44 * v));',
-  '                    invSec = clamp(1.0045 + v * (-0.3488 + 0.0061 * v), 0.60, 1.0);',
+  '                    halfW = 804.0 + v * (-24.0 + v * (-106.0 + 14.0 * v));',
+  '                    invSec = clamp(1.0045 + v * (-0.3000 + 0.0061 * v), 0.65, 1.0);',
   '                }',
   '                float sdSide = (ax - halfW) * invSec;',
-  '                float tTop = max(0.0, (ax - 240.0) * (1.0 / 460.0));',
-  '                float topY = 86.0 + 48.0 * tTop * tTop;',
+  '                float tTop = max(0.0, (ax - 220.0) * (1.0 / 480.0));',
+  '                float topY = 96.0 + 38.0 * tTop * tTop;',
   '                float sdTop = topY - wy;',
   '                float tBot = clamp(ax * (1.0 / 560.0), 0.0, 1.0);',
   '                float botY = 606.0 - 8.0 * tBot * tBot;',
@@ -210,7 +210,7 @@ const MASK_VIDEO_SHADERS_CPP = [
   '                float fSide = fPx * (1.0 + 0.35 * dayBoost);',
   '                float fTop = clamp(fPx * (0.85 + 0.25 * dayBoost), 24.0, 92.0);',
   '                float fBot = clamp(fPx * 0.85, 28.0, 64.0);',
-  '                float kCorner = clamp(38.0 / fPx, 0.55, 1.35);',
+  '                float kCorner = clamp(36.0 / fPx, 0.55, 1.35);',
   '                float nd = -smin_m(-(sdSide / fSide), -(sdTop / fTop), kCorner);',
   '                nd = -smin_m(-nd, -(sdBot / fBot), 0.55);',
   '                ma = 1.0 - smoothstep(-1.0, 0.0, nd);',
@@ -571,6 +571,105 @@ function patchHostVideoMask(crDir) {
       '    h.edge.dim = (uint32_t)ev[3];\n    h.edge.blur = (uint32_t)ev[4];',
       '    h.edge.dim = (uint32_t)ev[3];\n    h.edge.blur = (uint32_t)ev[4];\n    h.edge.mask_mode = (uint32_t)ev[5];\n    h.edge.mask_feather = (uint32_t)ev[6];',
       'src/server.cpp host edge assign'
+    );
+    fs.writeFileSync(srvPath, srv, 'utf8');
+  }
+
+  // 6. Optional boot-time instant FullView host (active only when /var/opt/cluster-render/boot-fullview.conf exists)
+  // Releases immediately as soon as a real client (id7_cockpit_plus) sends host/unhost on map.
+  const srvHPath = path.join(crDir, 'src', 'server.h');
+  if (fs.existsSync(srvHPath)) {
+    let srvH = fs.readFileSync(srvHPath, 'utf8');
+    if (srvH.indexOf('boot_host_active_') === -1 && srvH.indexOf('uint64_t status_gen_ = 0;') !== -1) {
+      srvH = replaceExactOrThrow(
+        srvH,
+        '    uint64_t status_gen_ = 0;',
+        '    uint64_t status_gen_ = 0;\n    bool boot_host_active_ = false;\n    void init_boot_fullview();\n    void release_boot_fullview();',
+        'src/server.h boot fullview'
+      );
+      fs.writeFileSync(srvHPath, srvH, 'utf8');
+    }
+  }
+  if (srv.indexOf('kBootFullviewOwner') === -1 && srv.indexOf('Server::Server(Compositor *comp, SlotManager *slots, const std::string &backend)') !== -1) {
+    srv = replaceExactOrThrow(
+      srv,
+      [
+        'Server::Server(Compositor *comp, SlotManager *slots, const std::string &backend)',
+        '    : comp_(comp), slots_(slots), backend_(backend)',
+        '{',
+        '}'
+      ].join('\n'),
+      [
+        'static const uint64_t kBootFullviewOwner = 0xFFFFFFFFFFFFFFFEULL;',
+        '',
+        'void Server::init_boot_fullview()',
+        '{',
+        '    FILE *fp = std::fopen("/var/opt/cluster-render/boot-fullview.conf", "r");',
+        '    if (!fp) return;',
+        '    int feather = 28;',
+        '    (void)std::fscanf(fp, "%d", &feather);',
+        '    std::fclose(fp);',
+        '    if (feather < 28) feather = 28;',
+        '    if (feather > 160) feather = 160;',
+        '    const int panel = slots_->index("panel");',
+        '    const int map = slots_->index("map");',
+        '    if (panel < 0 || map < 0) return;',
+        '    const TargetSpec &ms = slots_->targets()[map];',
+        '    LayerParams lp;',
+        '    lp.rect = Rect{960, 360, 1, 1};',
+        '    lp.z = 1;',
+        '    lp.visible = true;',
+        '    lp.contend = false;',
+        '    std::string err;',
+        '    const uint32_t id = comp_->add_image(kBootFullviewOwner, panel, lp, 1, 1, 0, Sampling::Nearest, 0, &err);',
+        '    if (!id) return;',
+        '    Layer *l = comp_->layer(kBootFullviewOwner, id);',
+        '    if (l && l->layer_kind() == LayerKind::Image) {',
+        '        static const uint8_t px[4] = {0, 0, 0, 0};',
+        '        static_cast<ImageLayer *>(l)->update({}, px, sizeof px, &err);',
+        '    }',
+        '    Host h;',
+        '    h.rect = Rect{144, 0, 1632, 668};',
+        '    const uint32_t src_h = std::max<uint32_t>(32, std::min<uint32_t>(ms.height, (ms.height * 668u / 720u) & ~1u));',
+        '    h.src = Rect{0, 0, ms.width, src_h};',
+        '    h.shown = true;',
+        '    h.edge.mask_mode = 1;',
+        '    h.edge.mask_feather = (uint32_t)feather;',
+        '    if (comp_->host_layers(kBootFullviewOwner, panel, map, h, &err)) {',
+        '        boot_host_active_ = true;',
+        '        log_info("server: boot fullview host active (feather=%d)", feather);',
+        '    } else {',
+        '        comp_->remove_owner(kBootFullviewOwner);',
+        '    }',
+        '}',
+        '',
+        'void Server::release_boot_fullview()',
+        '{',
+        '    if (!boot_host_active_) return;',
+        '    comp_->remove_owner(kBootFullviewOwner);',
+        '    boot_host_active_ = false;',
+        '    log_info("server: boot fullview host handed over to client");',
+        '}',
+        '',
+        'Server::Server(Compositor *comp, SlotManager *slots, const std::string &backend)',
+        '    : comp_(comp), slots_(slots), backend_(backend)',
+        '{',
+        '    init_boot_fullview();',
+        '}'
+      ].join('\n'),
+      'src/server.cpp Server ctor boot fullview'
+    );
+    srv = replaceExactOrThrow(
+      srv,
+      'void Server::op_host(Client &c, uint32_t ref, const cr::Json &j)\n{',
+      'void Server::op_host(Client &c, uint32_t ref, const cr::Json &j)\n{\n    if (str(j, "target") == "map") release_boot_fullview();',
+      'src/server.cpp op_host release boot'
+    );
+    srv = replaceExactOrThrow(
+      srv,
+      'void Server::op_unhost(Client &c, uint32_t ref, const cr::Json &j)\n{',
+      'void Server::op_unhost(Client &c, uint32_t ref, const cr::Json &j)\n{\n    if (str(j, "target") == "map") release_boot_fullview();',
+      'src/server.cpp op_unhost release boot'
     );
     fs.writeFileSync(srvPath, srv, 'utf8');
   }

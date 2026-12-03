@@ -931,7 +931,8 @@ class OverlayRenderer {
     }
 
     _readWazeStatus(nowMs) {
-        if (nowMs - this.lastWazeCheck < 500) return this.wazeShowing;
+        const pollMs = this.wazeShowing ? 500 : 250;
+        if (nowMs - this.lastWazeCheck < pollMs) return this.wazeShowing;
         this.lastWazeCheck = nowMs;
         try {
             const st = JSON.parse(fs.readFileSync(this.wazeStatusPath, 'utf8'));
@@ -1249,7 +1250,10 @@ class OverlayRenderer {
         const hvSocGaugeEnabled = !safeMinimal && s.hvSocGauge !== false;
         const cabinTempEnabled = !safeMinimal && s.cabinTempDisplay !== false;
         const speedMode = s.clusterSpeedOverlay;
-        const fullviewMapLive = this.hostModeActive === 'fullview_dials' && (
+        // On real head units, require waze-on-cluster to be actively showing the map frame so the
+        // redrawn speed box appears together with the map and never overlaps OEM speed at boot.
+        const wazeMapReady = this.isBench ? true : Boolean(wazeOn);
+        const fullviewMapLive = this.hostModeActive === 'fullview_dials' && wazeMapReady && (
             !this.cr ||
             this.hostingState === 'live' ||
             this.mapHostedInto === 'panel' ||
@@ -1263,7 +1267,9 @@ class OverlayRenderer {
         const clusterTurnCardEnabled = s.clusterTurnCard !== false && layoutState.widgets.guidance_turn_card.enabled !== false;
         const clusterEtaEnabled = s.clusterEtaPill !== false && layoutState.widgets.eta_pill.enabled !== false;
         const speedScale = scaleFactorOf(s.speedScale);
-        const speedFontStyle = (s.speedFontStyle === 'oem' || s.speedFontStyle === 'num') ? 'oem' : 'sport';
+        const speedFontStyle = (s.speedFontStyle === 'oem' || s.speedFontStyle === 'num')
+            ? 'oem'
+            : (s.speedFontStyle === 'sport_bold' ? 'sport_bold' : 'sport');
         const showMediaBackdrop = s.mediaBackdrop !== false;
         const turnCardScale = scaleFactorOf(s.turnCardScale);
         const turnCardAlign = (s.turnCardAlign === 'center' || s.turnCardAlign === 'left') ? s.turnCardAlign : 'auto_fit';
