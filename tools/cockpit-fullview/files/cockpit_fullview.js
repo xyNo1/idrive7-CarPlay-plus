@@ -269,27 +269,20 @@ function restoreClusterRenderConf(crDir, opts) {
 }
 
 function configureWazeFeatures(wocDir) {
+  // Clean up experimental hosted_vpp_scale / always_packed overrides from 1.1.0 that break
+  // MGU VAAPI VPP projection on some ID7 head units; leave waze-on-cluster on its stock path.
+  var res = restoreWazeFeatures(wocDir);
+  if (res.restored) return { changed: true };
   if (!wocDir || !fs.existsSync(wocDir)) return { changed: false };
   var featPath = path.join(wocDir, 'features.conf');
-  var backupPath = featPath + BACKUP_SUFFIX;
-  var statePath = path.join(wocDir, FEATURES_STATE_FILE);
-  var hadFeaturesConf = fs.existsSync(featPath);
-  if (!fs.existsSync(statePath)) {
-    fs.writeFileSync(statePath, JSON.stringify({ hadFeaturesConf: hadFeaturesConf }, null, 2) + '\n', 'utf8');
-    if (hadFeaturesConf && !fs.existsSync(backupPath)) {
-      fs.writeFileSync(backupPath, fs.readFileSync(featPath, 'utf8'), 'utf8');
-    }
-  }
-  var text = hadFeaturesConf
-    ? fs.readFileSync(featPath, 'utf8')
-    : '# Managed by cockpit-fullview: enable hardware VPP scaling & packed 4x4 block updates for high FullView FPS\n';
-  var next = text;
-  for (var i = 0; i < FEATURES_KEYS.length; i++) {
-    next = upsertIniKey(next, FEATURES_KEYS[i], '1', null);
-  }
-  if (next !== text || !hadFeaturesConf) {
-    fs.writeFileSync(featPath, next, 'utf8');
-    return { changed: true };
+  if (fs.existsSync(featPath)) {
+    try {
+      var txt = fs.readFileSync(featPath, 'utf8');
+      if (/cockpit-fullview/i.test(txt) || /^\s*(hosted_vpp_scale|always_packed)\s*=\s*1\b/m.test(txt)) {
+        safeUnlink(featPath);
+        return { changed: true };
+      }
+    } catch (e) { /* ignore */ }
   }
   return { changed: false };
 }
@@ -333,7 +326,7 @@ function activate(opts) {
   }
 
   var featRes = configureWazeFeatures(wocDir);
-  var featNote = featRes.changed ? ' (enabled hosted_vpp_scale + always_packed)' : '';
+  var featNote = featRes.changed ? ' (cleaned experimental features.conf)' : '';
 
   var src = findSourceId7Profile(wocDir);
   if (!src) {

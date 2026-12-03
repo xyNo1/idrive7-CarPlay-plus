@@ -75,9 +75,7 @@ function testActivateAndDeactivateWithExistingLocalConf() {
   assert.ok(updatedLocal.includes('hud_width_pct = 85'), 'preserves hud setting');
   assert.ok(/^\s*fullview_profile\s*=\s*ID7-cockpit\s*$/m.test(updatedLocal));
   assert.ok(/^\s*speed_pod\s*=\s*0\s*$/m.test(updatedLocal));
-  const featuresOut = fs.readFileSync(path.join(wocDir, 'features.conf'), 'utf8');
-  assert.ok(/^\s*hosted_vpp_scale\s*=\s*1\s*$/m.test(featuresOut), 'must enable hosted_vpp_scale in features.conf');
-  assert.ok(/^\s*always_packed\s*=\s*1\s*$/m.test(featuresOut), 'must enable always_packed in features.conf');
+  assert.strictEqual(fs.existsSync(path.join(wocDir, 'features.conf')), false, 'must not write experimental features.conf');
 
   // Idempotent second activate must not overwrite .cockpit-bak backup
   fs.writeFileSync(path.join(wocDir, 'waze-on-cluster.local.conf'), updatedLocal + '\nspeed_pod = 0\n', 'utf8');
@@ -116,8 +114,7 @@ function testRepairAndRestoreStaleClusterRenderLocalConf() {
   assert.ok(/^\s*hud_yield_slots\s*=\s*0x321,0x322\s*$/m.test(repaired), 'must configure hud_yield_slots = 0x321,0x322 for HUD calls/lists');
   assert.ok(/^\s*panel_linger_ms\s*=\s*300\s*$/m.test(repaired), 'must configure panel_linger_ms = 300 for fast call yield');
   assert.strictEqual(fs.readFileSync(path.join(crDir, 'cluster-render.local.conf.cockpit-bak'), 'utf8'), staleCr);
-  const featOpen = fs.readFileSync(path.join(wocDir, 'features.conf'), 'utf8');
-  assert.ok(/^\s*hosted_vpp_scale\s*=\s*1\s*$/m.test(featOpen) && /^\s*always_packed\s*=\s*1\s*$/m.test(featOpen), 'open-source woc without vehicles/ID7.conf must still get features.conf acceleration');
+  assert.strictEqual(fs.existsSync(path.join(wocDir, 'features.conf')), false, 'open-source woc must not receive experimental features.conf');
 
   // Idempotent second run must not clobber backup
   activate({ wocDir, crDir, skipSystemctl: true, mockLog });
@@ -160,9 +157,9 @@ function testActivateNoOpWhenWazeAbsent() {
 
 function testAppRequiresAndSchema2Catalog() {
   const appJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'apps', 'id7_cockpit_plus', 'app.json'), 'utf8'));
-  assert.strictEqual(appJson.requires['cluster-render'], '2.9.9');
+  assert.strictEqual(appJson.requires['cluster-render'], '2.9.10');
   assert.strictEqual(appJson.requires['waze-on-cluster'], '2.9.5');
-  assert.strictEqual(appJson.requires['cockpit-fullview'], '1.1.0');
+  assert.strictEqual(appJson.requires['cockpit-fullview'], '1.1.1');
 
   const dryRes = childProcess.execFileSync(
     process.execPath,
@@ -338,7 +335,7 @@ function testFullviewUpstreamPatcherAndExtraCatalog() {
   );
 
   const res = patchIdriveApps(idriveRoot);
-  assert.strictEqual(res.clusterRenderVersion, '2.9.9');
+  assert.strictEqual(res.clusterRenderVersion, '2.9.10');
   assert.strictEqual(res.wazeOnClusterVersion, '2.9.5');
   assert.strictEqual(res.robertnWazeAppVersion, '0.6.17');
   assert.strictEqual(fs.readFileSync(path.join(crDir, 'kit', 'yuv_atlas.cpp'), 'utf8'), origAtlas, 'kit/yuv_atlas.cpp must stay untouched for upstream TraceGpu shader hash parity');
@@ -441,7 +438,7 @@ function testOverlayRendererFullviewMapHost() {
   const lastHost = calls.hosts[calls.hosts.length - 1];
   assert.strictEqual(lastHost.into, 'panel');
   assert.deepStrictEqual(lastHost.opts, {
-    target: 'map', x: 144, y: 76, w: 1632, h: 540, src_x: 0, src_y: 50, src_w: 1088, src_h: 360, shown: 1, mask_mode: 1, mask_feather: 52
+    target: 'map', x: 144, y: 0, w: 1632, h: 668, src_x: 0, src_y: 0, src_w: 1088, src_h: 444, shown: 1, mask_mode: 1, mask_feather: 52
   });
   assert.strictEqual(calls.effects.length, 0, 'video-shader cutout must NOT create any separate effect layer');
   assert.strictEqual(r.lastSummary.bezelMaskMode, 'dials');

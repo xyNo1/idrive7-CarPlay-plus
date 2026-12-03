@@ -118,6 +118,9 @@ jobs:
           make -C /tmp/up/idrive-apps/native/cluster-render test
           make -C /tmp/up/idrive-apps/native/waze-on-cluster test
 
+          # Switch Ubuntu 18.04 Dockerfiles to fast reliable mirror to avoid archive.ubuntu.com timeouts
+          find /tmp/up/idrive-apps /tmp/up/mgu-store -name 'Dockerfile*' -type f -exec sed -i 's|apt-get update|sed -i "s/archive.ubuntu.com/mirrors.edge.kernel.org/g; s/security.ubuntu.com/mirrors.edge.kernel.org/g" /etc/apt/sources.list \&\& apt-get update|g' {} +
+
           # Build head-unit Ubuntu 18.04 Docker targets & MGU Store tarballs (retry on transient Ubuntu 18.04 apt mirror errors)
           for attempt in 1 2 3; do
             if (cd /tmp/up/idrive-apps && node release/release.js build cluster-render waze-on-cluster robertn_waze_cluster); then

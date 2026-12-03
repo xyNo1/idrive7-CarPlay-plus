@@ -856,21 +856,18 @@ class OverlayRenderer {
     }
 
     _fullviewHostRect() {
-        // Crop hosted map vertically to the visible contour band (y=76..616, matching topY=86..112 & botY=598..606)
-        // with 1:1 aspect ratio so VPP/packed upload drops 25% invisible rows and GPU shading drops 19% at zero visual cost.
+        // Stretch hosted map across y=0..668 (video shaders strictly discard side bottom & GEAR_WIN 1380..1460, y>=656).
         const ms = this._parseMapTargetSize();
-        const dstY = 76;
-        const dstH = 540;
-        const srcY = Math.max(0, Math.min(ms.h - 32, Math.floor((ms.h * dstY) / 720) & ~1));
-        const srcH = Math.max(32, Math.min(ms.h - srcY, Math.floor((ms.h * dstH) / 720) & ~1));
+        const dstH = 668;
+        const srcH = Math.max(32, Math.min(ms.h, Math.floor((ms.h * dstH) / 720) & ~1));
         return {
             target: 'map',
             x: 144,
-            y: dstY,
+            y: 0,
             w: 1632,
             h: dstH,
             src_x: 0,
-            src_y: srcY,
+            src_y: 0,
             src_w: ms.w,
             src_h: srcH,
             shown: 1,
