@@ -654,10 +654,15 @@ function patchHostVideoMask(crDir) {
         'Server::Server(Compositor *comp, SlotManager *slots, const std::string &backend)',
         '    : comp_(comp), slots_(slots), backend_(backend)',
         '{',
-        '    init_boot_fullview();',
         '}'
       ].join('\n'),
       'src/server.cpp Server ctor boot fullview'
+    );
+    srv = replaceExactOrThrow(
+      srv,
+      'bool Server::listen(const std::string &path, unsigned mode, const std::string &group, std::string *err)\n{',
+      'bool Server::listen(const std::string &path, unsigned mode, const std::string &group, std::string *err)\n{\n    if (!boot_host_active_) init_boot_fullview();',
+      'src/server.cpp Server::listen init boot fullview'
     );
     srv = replaceExactOrThrow(
       srv,
