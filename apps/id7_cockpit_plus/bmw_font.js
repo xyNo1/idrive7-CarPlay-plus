@@ -624,6 +624,62 @@ function loadSportVectorTtf() {
     return sportTtf;
 }
 
+let digitalTtf = null;
+
+function loadDigitalVectorTtf() {
+    if (digitalTtf) return digitalTtf;
+    // Crisp beveled 7-segment motorsport digital font (unitsPerEm=1000, height=760, width=480)
+    const x0 = 46, x1 = 526, y0 = 0, y1 = 760, yc = 380;
+    const t = 98, c = 49, g = 18;
+    const poly = (pts) => pts.map((p) => ({ x: p[0], y: p[1], on: true }));
+    const SEG = {
+        A: poly([[x0 + g, y1], [x1 - g, y1], [x1 - g - c, y1 - t], [x0 + g + c, y1 - t]]),
+        D: poly([[x0 + g + c, y0 + t], [x1 - g - c, y0 + t], [x1 - g, y0], [x0 + g, y0]]),
+        G: poly([[x0 + g + c, yc + t / 2], [x1 - g - c, yc + t / 2], [x1 - g, yc], [x1 - g - c, yc - t / 2], [x0 + g + c, yc - t / 2], [x0 + g, yc]]),
+        F: poly([[x0, y1 - g], [x0 + t, y1 - g - c], [x0 + t, yc + g + c / 2], [x0 + t / 2, yc + g], [x0, yc + g + c / 2]]),
+        B: poly([[x1, y1 - g], [x1, yc + g + c / 2], [x1 - t / 2, yc + g], [x1 - t, yc + g + c / 2], [x1 - t, y1 - g - c]]),
+        E: poly([[x0, yc - g - c / 2], [x0 + t / 2, yc - g], [x0 + t, yc - g - c / 2], [x0 + t, y0 + g + c], [x0, y0 + g]]),
+        C: poly([[x1, yc - g - c / 2], [x1, y0 + g], [x1 - t, y0 + g + c], [x1 - t, yc - g - c / 2], [x1 - t / 2, yc - g]]),
+    };
+    const DIGITS = {
+        '0': 'ABCDEF',
+        '1': 'BC',
+        '2': 'ABGED',
+        '3': 'ABGCD',
+        '4': 'FGBC',
+        '5': 'AFGCD',
+        '6': 'AFGECD',
+        '7': 'ABC',
+        '8': 'ABCDEFG',
+        '9': 'ABCDFG',
+        '-': 'G',
+    };
+    const shiftPoly = (pts, dx) => pts.map((p) => ({ x: p.x + dx, y: p.y, on: p.on }));
+    const oneShift = -(x1 - x0 - t); // align '1' (B/C) to x0..x0+t so '10'/'11'/'120' never overlap
+    const map = Object.create(null);
+    const keys = Object.keys(DIGITS);
+    for (let i = 0; i < keys.length; i++) {
+        const ch = keys[i];
+        const cp = ch.charCodeAt(0);
+        const segs = DIGITS[ch];
+        const contours = [];
+        for (let j = 0; j < segs.length; j++) {
+            contours.push(ch === '1' ? shiftPoly(SEG[segs[j]], oneShift) : SEG[segs[j]]);
+        }
+        map[cp] = { adv: ch === '1' ? 248 : 596, contours };
+    }
+    digitalTtf = {
+        unitsPerEm: 1000,
+        numGlyphs: keys.length,
+        ascent: 880,
+        descent: -120,
+        cmapLookup(cp) { return Object.prototype.hasOwnProperty.call(map, cp) ? cp : 0; },
+        advanceUnits(gid) { return map[gid] ? map[gid].adv : 0; },
+        decodeContours(gid) { return map[gid] ? map[gid].contours : []; },
+    };
+    return digitalTtf;
+}
+
 function getOrRasterizeGlyph(ttf, fontTag, pxSize, emb, cp, skewRatio, xStretch) {
     const key = fontTag + ':' + pxSize + ':' + cp;
     const hit = glyphCache.get(key);
@@ -658,27 +714,31 @@ function getDynamicHandle(familyName, pxSize) {
     if (dynHandleCache[key]) return dynHandleCache[key];
 
     const isSport = canonFam === 'sport';
+    const isDigital = canonFam === 'digital';
     const isLight = canonFam === 'light';
     const isCjk = canonFam === 'cjk';
-    const ttf = isSport
-        ? loadSportVectorTtf()
-        : (isCjk ? loadCjkVectorTtf(null) : (isLight ? (bmwTtfLg || bmwTtfRg) : bmwTtfRg));
+    const ttf = isDigital
+        ? loadDigitalVectorTtf()
+        : (isSport
+            ? loadSportVectorTtf()
+            : (isCjk ? loadCjkVectorTtf(null) : (isLight ? (bmwTtfLg || bmwTtfRg) : bmwTtfRg)));
     if (!ttf) return null;
 
-    const emb = isSport ? 0
+    const emb = (isSport || isDigital) ? 0
         : (canonFam === 'sport_bold' ? 0.032
             : (canonFam === 'bold' ? 0.011
                 : (canonFam === 'num' ? 0.008 : 0)));
-    const skewRatio = 0;
-    const xStretch = canonFam === 'sport_bold' ? 0.95 : 1;
-    const scale = sz / ttf.unitsPerEm;
+    const skewRatio = isDigital ? 0.22 : 0;
+    const xStretch = isSport ? 0.76 : (canonFam === 'sport_bold' ? 0.95 : 1);
+    const effSz = isSport ? Math.round(sz * 1.38) : (isDigital ? Math.round(sz * 1.12) : sz);
+    const scale = effSz / ttf.unitsPerEm;
     const handle = {
         _vec: canonFam,
         _ttf: ttf,
         _emb: emb,
         _skew: skewRatio,
         _xStretch: xStretch,
-        size: sz,
+        size: effSz,
         ascent: Math.round(ttf.ascent * scale),
         descent: Math.round(-ttf.descent * scale),
         atlasW: 0,
@@ -705,6 +765,10 @@ function ensureFontsHooked(fontsMod, log) {
         }
         if (name === 'cyrillic' || name === 'gear') {
             return origGetFn.call(fontsMod, name, size, text);
+        }
+        if (name === 'digital') {
+            const dh = getDynamicHandle('digital', size);
+            if (dh) return dh;
         }
         if (name === 'sport' || name === 'sport_italic') {
             const sh = getDynamicHandle('sport', size);

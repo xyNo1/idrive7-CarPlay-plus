@@ -598,7 +598,7 @@ let cachedMaskCanvas = null;
 let cachedMaskKey = '';
 
 function getExactShaderMaskCanvas(rx, ry, rw, rh, maskMode, featherPx) {
-  const fPx = Math.max(28, Math.min(160, typeof featherPx === 'number' && featherPx > 1 ? featherPx : 52));
+  const fPx = Math.max(0, Math.min(160, typeof featherPx === 'number' && isFinite(featherPx) ? featherPx : 52));
   const key = [rx, ry, rw, rh, maskMode, Math.round(fPx)].join('|');
   if (cachedMaskCanvas && cachedMaskKey === key) return cachedMaskCanvas;
   const cv = document.createElement('canvas');
@@ -616,7 +616,7 @@ function getExactShaderMaskCanvas(rx, ry, rw, rh, maskMode, featherPx) {
     const h = clamp(0.5 + 0.5 * (b - a) / k, 0, 1);
     return b * (1 - h) + a * h - k * h * (1 - h);
   };
-  const fEdge = clamp(fPx * 1.15, 28.0, 180.0);
+  const fEdge = fPx < 0.5 ? 2.0 : clamp(fPx * 1.15, 28.0, 180.0);
   for (let y = 0; y < rh; y++) {
     const wy = ry + y;
     const rowOff = y * rw;
@@ -626,27 +626,28 @@ function getExactShaderMaskCanvas(rx, ry, rw, rh, maskMode, featherPx) {
       let ma = 1.0;
       if (maskMode < 1.5) {
         let halfW, dHalf;
-        if (wy <= 338.0) {
-          const u = clamp((338.0 - wy) * (1.0 / 238.0), 0.0, 1.4);
-          const u2 = u * u;
-          halfW = 830.0 + u * (-50.0 - 125.0 * u - 82.0 * u2 * u);
-          dHalf = (50.0 + 250.0 * u + 328.0 * u2 * u) * (1.0 / 238.0);
+        if (wy <= 335.0) {
+          const u = clamp((335.0 - wy) * (1.0 / 225.0), 0.0, 1.4);
+          const den = 0.39 + 0.61 * u;
+          halfW = 834.0 - 208.0 * u * u / den;
+          dHalf = (208.0 * u * (0.78 + 0.61 * u) / (den * den)) * (1.0 / 225.0);
         } else {
-          const v = clamp((wy - 338.0) * (1.0 / 262.0), 0.0, 1.4);
-          halfW = 830.0 + v * (-82.0 - 93.0 * v);
-          dHalf = (-82.0 - 186.0 * v) * (1.0 / 262.0);
+          const v = clamp((wy - 335.0) * (1.0 / 270.0), 0.0, 1.4);
+          const den = 0.33 + 0.67 * v;
+          halfW = 834.0 - 146.0 * v * v / den;
+          dHalf = (-146.0 * v * (0.66 + 0.67 * v) / (den * den)) * (1.0 / 270.0);
         }
         const sdSide = (ax - halfW) / Math.sqrt(1.0 + dHalf * dHalf);
         const tTop = Math.max(0.0, (ax - 240.0) * (1.0 / 380.0));
-        const topY = 66.0 + 44.0 * tTop * tTop;
+        const topY = 68.0 + 46.0 * tTop * tTop;
         const sdTop = topY - wy;
-        const tBot = clamp(ax * (1.0 / 600.0), 0.0, 1.0);
-        const botY = 618.0 - 6.0 * tBot * tBot;
+        const tBot = clamp(ax * (1.0 / 620.0), 0.0, 1.0);
+        const botY = 630.0 - 28.0 * tBot * tBot;
         const sdBot = wy - botY;
-        let sd = -smin_m(-sdSide, -sdTop, 26.0);
-        sd = -smin_m(-sd, -sdBot, 24.0);
+        let sd = -smin_m(-sdSide, -sdTop, 20.0);
+        sd = -smin_m(-sd, -sdBot, 48.0);
         const ma0 = 1.0 - smoothstep(-fEdge, 0.0, sd);
-        ma = ma0 * (0.40 + 0.60 * ma0);
+        ma = fPx < 0.5 ? ma0 : (ma0 * (0.40 + 0.60 * ma0));
       } else {
         const dy = (wy - 360.0) / 248.0;
         const sdTop = 112.0 - wy;
@@ -936,7 +937,7 @@ function drawClusterMapAndForeground(ctx) {
   if (mapSource === 'carplay') {
     if (hosted) {
       const mMode = hosted.mask_mode > 0 ? hosted.mask_mode : (effectLayer ? 1 : 0);
-      const mFeather = hosted.mask_feather > 1 ? hosted.mask_feather : bezelFeather;
+      const mFeather = (typeof hosted.mask_feather === 'number' && isFinite(hosted.mask_feather) && hosted.mask_feather >= 0) ? hosted.mask_feather : bezelFeather;
       drawHostedFullviewMap(ctx, hosted, mMode, mFeather);
     } else {
       // Unhosted / Map Host Off: small stock 0x100 window

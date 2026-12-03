@@ -254,8 +254,8 @@ function inBox(x, y, box) {
             }
             assert(maxR > 200 && maxG > 200 && maxB > 200, 'gear_d expected bright white text pixels');
             if (nudgeX <= 0) assert.strictEqual(minWx, 1461, 'gear_d first ink pixel must sit flush at x=1461 (right outside GEAR_WIN)');
-            assert(minWy >= 660 && minWy <= 674, 'gear_d top should align with BMW D (~666), got minWy=' + minWy);
-            assert(maxWy >= 690 && maxWy <= 700, 'gear_d bottom should align with BMW D (~696), got maxWy=' + maxWy);
+            assert(minWy >= 670 && minWy <= 686, 'gear_d top should align with BMW D (~679), got minWy=' + minWy);
+            assert(maxWy >= 702 && maxWy <= 714, 'gear_d bottom should align with BMW D (~709), got maxWy=' + maxWy);
         });
 
         modelBase.telemetry.program = 'S';
@@ -3291,7 +3291,7 @@ function inBox(x, y, box) {
         assert.strictEqual(appSpec.id, 'id7_cockpit_plus');
         assert.strictEqual(appSpec.title, 'Cockpit+');
         assert.strictEqual(appSpec.loggingId, 'OA7C');
-        assert.strictEqual(appSpec.requires && appSpec.requires['cluster-render'], '2.9.13');
+        assert.strictEqual(appSpec.requires && appSpec.requires['cluster-render'], '2.9.14');
         assert.strictEqual(appSpec.requires && appSpec.requires['waze-on-cluster'], '2.9.6');
         assert.strictEqual(appSpec.requires && appSpec.requires['cockpit-fullview'], '1.1.4');
         assert(!appSpec.npmFiles, 'jpeg_decoder.js must be bundled directly without npmFiles');
@@ -3448,7 +3448,7 @@ function inBox(x, y, box) {
         assert(hostOps1.length >= 1, 'fullview_dials must host map on panel');
         const lastHost1 = hostOps1[hostOps1.length - 1];
         assert.deepStrictEqual({ into: lastHost1.into, x: lastHost1.x, y: lastHost1.y, w: lastHost1.w, h: lastHost1.h, mask_mode: lastHost1.mask_mode, mask_feather: lastHost1.mask_feather }, {
-            into: 'panel', x: 112, y: 0, w: 1696, h: 668, mask_mode: 1, mask_feather: 52,
+            into: 'panel', x: 96, y: 0, w: 1728, h: 668, mask_mode: 1, mask_feather: 52,
         });
         assert.strictEqual(env1.ops.some((o) => o.op === 'layer' && o.kind === 'effect'), false, 'must NEVER create separate effect mask layer');
         assert.strictEqual(r1.lastSummary.bezelMaskMode, 'dials');

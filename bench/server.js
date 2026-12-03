@@ -153,8 +153,9 @@ const ipcServer = net.createServer((socket) => {
             sendSocketEvent(socket, { ev: 'layer', ref: cmd.ref, state: entry.visible ? 'shown' : 'hidden' });
             pushSse({ t: 'scene', layers: serializeScene(), pixels: allocatedBytes() });
         } else if (cmd.op === 'host') {
-            const mf = Number(cmd.mask_feather);
-            if (isFinite(mf) && mf > 1) bezelFeatherPx = mf;
+            const hasMf = cmd.mask_feather !== undefined && cmd.mask_feather !== null;
+            const mf = hasMf ? Number(cmd.mask_feather) : NaN;
+            if (isFinite(mf) && mf >= 0) bezelFeatherPx = mf;
             activeHost = {
                 into: cmd.into || 'panel',
                 target: cmd.target || 'map',
@@ -164,7 +165,7 @@ const ipcServer = net.createServer((socket) => {
                 h: Number(cmd.h) || 720,
                 shown: cmd.shown !== 0,
                 mask_mode: Number(cmd.mask_mode) || 0,
-                mask_feather: isFinite(mf) && mf > 1 ? mf : bezelFeatherPx,
+                mask_feather: isFinite(mf) && mf >= 0 ? mf : bezelFeatherPx,
             };
             pushSse({ t: 'host', host: activeHost, feather: bezelFeatherPx });
         } else if (cmd.op === 'unhost') {

@@ -233,11 +233,11 @@ function drawLightningBolt(cv, x0, y0, col, heightPx) {
 
 // Shifted +16px down so there is generous breathing room under the main digital speed digits while clearing the traffic light sign (>=536)
 const BELOW_SPEED_BASE = { x: 392, y: 445, w: 214, h: 84 };
-// Bottom-left real-time fuel / efficiency readout right next to OEM clock (14:37 at x≈475..570)
-const BOTTOM_FUEL_BASE = { x: 604, y: 650, w: 196, h: 48 };
+// Bottom-left real-time fuel / efficiency readout right next to OEM clock (21:51 at x=330..424, baseline y=708, cap height 33px)
+const BOTTOM_FUEL_BASE = { x: 472, y: 658, w: 260, h: 58 };
 // Strictly x >= 1461 so we NEVER overlap KOMBI4's GEAR_WIN (1380..1460), which both clips digits
 // and latches BMW's safety BLACK_BOX over the Right Wing (1406..1597, 342..419).
-const GEAR_D_BASE = { x: 1461, y: 650, w: 26, h: 56 };
+const GEAR_D_BASE = { x: 1461, y: 660, w: 28, h: 56 };
 // Compact stacked OEM 'CABIN' micro-header + HVAC-colored interior temp between gear_d (1461..1487) and stock ambient (+57°F at 1540+)
 const CABIN_TEMP_BASE = { x: 1488, y: 654, w: 51, h: 50 };
 const BRAKE_RAIL_BASE = { x: 1280, y: 609, w: 296, h: 31 };
@@ -864,9 +864,9 @@ class OverlayRenderer {
         const srcH = Math.max(32, Math.min(ms.h, Math.floor((ms.h * dstH) / 720) & ~1));
         return {
             target: 'map',
-            x: 112,
+            x: 96,
             y: 0,
-            w: 1696,
+            w: 1728,
             h: dstH,
             src_x: 0,
             src_y: 0,
@@ -891,9 +891,13 @@ class OverlayRenderer {
         this.hostModeActive = effectiveMode;
 
         const wantsHost = effectiveMode !== 'native';
+        const rawCustomPx = (customFeatherPx !== undefined && customFeatherPx !== null && customFeatherPx !== '')
+            ? Number(customFeatherPx)
+            : NaN;
+        const customPx = isFinite(rawCustomPx) ? clamp(Math.round(rawCustomPx), 0, 160) : 52;
         const featherPx = featherMode === 'tight' ? 36
             : (featherMode === 'wide' ? 84
-                : (featherMode === 'custom' ? clamp(Math.round(Number(customFeatherPx) || 52), 28, 160) : 52));
+                : (featherMode === 'custom' ? customPx : 52));
         this.mapFeatherPx = featherPx;
         this.bezelMaskMode = maskModeNum === 1 ? 'dials' : (maskModeNum === 2 ? 'center' : (maskModeNum === 3 ? 'standby' : 'off'));
         if (!this.cr) return;
@@ -1272,7 +1276,9 @@ class OverlayRenderer {
         const speedScale = scaleFactorOf(s.speedScale);
         const speedFontStyle = (s.speedFontStyle === 'oem' || s.speedFontStyle === 'num')
             ? 'oem'
-            : (s.speedFontStyle === 'sport_bold' ? 'sport_bold' : 'sport');
+            : (s.speedFontStyle === 'digital'
+                ? 'digital'
+                : (s.speedFontStyle === 'sport_bold' ? 'sport_bold' : 'sport'));
         const showMediaBackdrop = s.mediaBackdrop !== false;
         const turnCardScale = scaleFactorOf(s.turnCardScale);
         const turnCardAlign = (s.turnCardAlign === 'center' || s.turnCardAlign === 'left') ? s.turnCardAlign : 'auto_fit';
@@ -1551,11 +1557,17 @@ class OverlayRenderer {
                 this._setVisible('below_speed', false);
             }
 
-            // 1a1. Bottom-left real-time fuel / efficiency next to OEM clock
-            if (showBottomFuel && hero) {
+            // 1a1. Bottom-left real-time fuel / efficiency next to OEM clock (matched 33px cap height & y=708 baseline).
+            // Hide while parked / before moving off (seatbelt telltale window); once moving in gear (>=5 km/h), stay shown until Park.
+            if (isParked) {
+                this._bottomFuelArmed = false;
+            } else if (this.isBench || (typeof t.speedKmh === 'number' && isFinite(t.speedKmh) && t.speedKmh >= 5)) {
+                this._bottomFuelArmed = true;
+            }
+            if (showBottomFuel && hero && !isParked && this._bottomFuelArmed) {
                 const bfRect = {
-                    x: clamp(BOTTOM_FUEL_BASE.x + cx, 592, 624),
-                    y: clamp(BOTTOM_FUEL_BASE.y + cy, 644, 658),
+                    x: clamp(BOTTOM_FUEL_BASE.x + cx, 460, 492),
+                    y: clamp(BOTTOM_FUEL_BASE.y + cy, 652, 666),
                     w: BOTTOM_FUEL_BASE.w,
                     h: BOTTOM_FUEL_BASE.h,
                 };
@@ -1565,13 +1577,13 @@ class OverlayRenderer {
                 const bfKey = [bfVal, bfUnit, heroCol, heroUnitCol].join('|');
                 if (bfKey !== lBf._renderedKey || (this.cr && !lBf.prevBuf)) {
                     lBf.cv.clear(COL.clear);
-                    const valSz = 28;
-                    const unitSz = 16;
-                    const baseY = 35;
+                    const valSz = 42;
+                    const unitSz = 24;
+                    const baseY = 50;
                     drawTextOutline(lBf.cv, bfVal, 2, baseY, valSz, heroCol || COL.white, { font: 'bold', align: 'left' });
                     if (bfUnit) {
                         const vw = Math.ceil(lBf.cv.textWidth(bfVal, valSz, { font: 'bold' }));
-                        drawTextOutline(lBf.cv, bfUnit, 2 + vw + 6, baseY, unitSz, '#c8d4e3', { font: 'bold', align: 'left' });
+                        drawTextOutline(lBf.cv, bfUnit, 2 + vw + 8, baseY, unitSz, '#d8e2ee', { font: 'bold', align: 'left' });
                     }
                     lBf._renderedKey = bfKey;
                 }
@@ -1744,15 +1756,15 @@ class OverlayRenderer {
             // 1b. Zone 2: Shift Position — freely movable gear_badge in below_speed mode, or GEAR_WIN-safe next_to_d
             const showGearDigit = !t.mdriveActive && gearDisplay === 'next_to_d' && inNormalD;
             if (showGearDigit) {
-                const gdNx = clamp(gearNudgeX, 0, 120);
-                const gdNy = clamp(gearNudgeY, -12, 12);
+                const gdNx = clamp(gearNudgeX, -24, 120);
+                const gdNy = clamp(gearNudgeY, -16, 12);
                 const gdRect = resolveWidgetRect(layoutState, 'gear_d', GEAR_D_BASE, cx + gdNx, cy + gdNy, {
-                    minX: 1461,
+                    minX: gdNx < 0 ? 1437 : 1461,
                     maxX: gdNx > 0 ? 1580 : 1464,
-                    minY: gdNy !== 0 ? 638 : 648,
-                    maxY: gdNy !== 0 ? 662 : 654,
+                    minY: gdNy !== 0 ? 644 : 656,
+                    maxY: gdNy !== 0 ? 672 : 668,
                 });
-                gdRect.x = Math.max(1461, gdRect.x);
+                if (gdNx >= 0) gdRect.x = Math.max(1461, gdRect.x);
                 const lGd = this._ensureOrLocal('gear_d', Object.assign({ target: 'panel', visible: true, z: 14 }, gdRect));
                 this._paintGearNextToD(lGd.cv, String(Math.round(t.gear)));
                 this._setVisible('gear_d', true);
@@ -2184,7 +2196,7 @@ class OverlayRenderer {
     _paintGearNextToD(cv, digitStr) {
         cv.clear(COL.clear);
         if (!digitStr) return;
-        drawTextOutline(cv, digitStr, 0, 46, 38, COL.white, { font: 'bold', align: 'left' });
+        drawTextOutline(cv, digitStr, 0, 49, 42, COL.white, { font: 'bold', align: 'left' });
         // Trim left glyph side-bearing so the first visible ink pixel sits flush at x=0
         // (panel x=1461, literally 1px outside KOMBI4 GEAR_WIN 1380..1460) for tightest safe spacing to 'D'.
         const d = cv.d;
@@ -3103,7 +3115,7 @@ class OverlayRenderer {
         }
         const fKey = (fontStyleOpt === 'oem' || fontStyleOpt === 'num')
             ? 'num'
-            : (fontStyleOpt === 'sport_bold' ? 'sport_bold' : 'sport');
+            : (fontStyleOpt === 'digital' ? 'digital' : (fontStyleOpt === 'sport_bold' ? 'sport_bold' : 'sport'));
         const alignMode = alignOpt === 'right' ? 'right' : 'center';
         const fontKey = fKey + '|' + effFontSz + '|' + alignMode;
         const txt = String(valStr !== undefined ? valStr : '--');
@@ -3254,7 +3266,7 @@ class OverlayRenderer {
         }
         const plateOn = plateStyle !== 'none' && plateStyle !== 'outline_only';
         const isOem = (fontStyleOpt === 'oem' || fontStyleOpt === 'num');
-        const fKey = isOem ? 'num' : (fontStyleOpt === 'sport_bold' ? 'sport_bold' : 'sport');
+        const fKey = isOem ? 'num' : (fontStyleOpt === 'digital' ? 'digital' : (fontStyleOpt === 'sport_bold' ? 'sport_bold' : 'sport'));
         const valStr = String(spd && spd.value !== undefined ? spd.value : '--');
         const unitStr = (showUnit !== false && spd && spd.unit) ? String(spd.unit) : '';
         const sz = clamp(Number(fontSizeOpt) || 84, 48, 112);
