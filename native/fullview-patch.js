@@ -580,11 +580,11 @@ function patchHostVideoMask(crDir) {
   const srvHPath = path.join(crDir, 'src', 'server.h');
   if (fs.existsSync(srvHPath)) {
     let srvH = fs.readFileSync(srvHPath, 'utf8');
-    if (srvH.indexOf('boot_host_active_') === -1 && srvH.indexOf('uint64_t status_gen_ = 0;') !== -1) {
+    if (srvH.indexOf('boot_host_active_') === -1 && srvH.indexOf('void op_unhost(Client &c, uint32_t ref, const cr::Json &j);') !== -1) {
       srvH = replaceExactOrThrow(
         srvH,
-        '    uint64_t status_gen_ = 0;',
-        '    uint64_t status_gen_ = 0;\n    bool boot_host_active_ = false;\n    void init_boot_fullview();\n    void release_boot_fullview();',
+        '    void op_unhost(Client &c, uint32_t ref, const cr::Json &j);',
+        '    void op_unhost(Client &c, uint32_t ref, const cr::Json &j);\n    bool boot_host_active_ = false;\n    void init_boot_fullview();\n    void release_boot_fullview();',
         'src/server.h boot fullview'
       );
       fs.writeFileSync(srvHPath, srvH, 'utf8');
