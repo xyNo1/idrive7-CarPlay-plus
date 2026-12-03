@@ -3291,9 +3291,9 @@ function inBox(x, y, box) {
         assert.strictEqual(appSpec.id, 'id7_cockpit_plus');
         assert.strictEqual(appSpec.title, 'Cockpit+');
         assert.strictEqual(appSpec.loggingId, 'OA7C');
-        assert.strictEqual(appSpec.requires && appSpec.requires['cluster-render'], '2.9.12');
+        assert.strictEqual(appSpec.requires && appSpec.requires['cluster-render'], '2.9.13');
         assert.strictEqual(appSpec.requires && appSpec.requires['waze-on-cluster'], '2.9.6');
-        assert.strictEqual(appSpec.requires && appSpec.requires['cockpit-fullview'], '1.1.3');
+        assert.strictEqual(appSpec.requires && appSpec.requires['cockpit-fullview'], '1.1.4');
         assert(!appSpec.npmFiles, 'jpeg_decoder.js must be bundled directly without npmFiles');
         assert(fs.existsSync(path.join(APP_DIR, 'jpeg_decoder.js')));
 
@@ -3448,7 +3448,7 @@ function inBox(x, y, box) {
         assert(hostOps1.length >= 1, 'fullview_dials must host map on panel');
         const lastHost1 = hostOps1[hostOps1.length - 1];
         assert.deepStrictEqual({ into: lastHost1.into, x: lastHost1.x, y: lastHost1.y, w: lastHost1.w, h: lastHost1.h, mask_mode: lastHost1.mask_mode, mask_feather: lastHost1.mask_feather }, {
-            into: 'panel', x: 144, y: 0, w: 1632, h: 668, mask_mode: 1, mask_feather: 52,
+            into: 'panel', x: 112, y: 0, w: 1696, h: 668, mask_mode: 1, mask_feather: 52,
         });
         assert.strictEqual(env1.ops.some((o) => o.op === 'layer' && o.kind === 'effect'), false, 'must NEVER create separate effect mask layer');
         assert.strictEqual(r1.lastSummary.bezelMaskMode, 'dials');

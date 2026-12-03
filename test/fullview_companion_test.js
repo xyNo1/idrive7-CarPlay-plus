@@ -157,9 +157,9 @@ function testActivateNoOpWhenWazeAbsent() {
 
 function testAppRequiresAndSchema2Catalog() {
   const appJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'apps', 'id7_cockpit_plus', 'app.json'), 'utf8'));
-  assert.strictEqual(appJson.requires['cluster-render'], '2.9.12');
+  assert.strictEqual(appJson.requires['cluster-render'], '2.9.13');
   assert.strictEqual(appJson.requires['waze-on-cluster'], '2.9.6');
-  assert.strictEqual(appJson.requires['cockpit-fullview'], '1.1.3');
+  assert.strictEqual(appJson.requires['cockpit-fullview'], '1.1.4');
 
   const dryRes = childProcess.execFileSync(
     process.execPath,
@@ -335,7 +335,7 @@ function testFullviewUpstreamPatcherAndExtraCatalog() {
   );
 
   const res = patchIdriveApps(idriveRoot);
-  assert.strictEqual(res.clusterRenderVersion, '2.9.12');
+  assert.strictEqual(res.clusterRenderVersion, '2.9.13');
   assert.strictEqual(res.wazeOnClusterVersion, '2.9.6');
   assert.strictEqual(res.robertnWazeAppVersion, '0.6.17');
   assert.strictEqual(fs.readFileSync(path.join(crDir, 'kit', 'yuv_atlas.cpp'), 'utf8'), origAtlas, 'kit/yuv_atlas.cpp must stay untouched for upstream TraceGpu shader hash parity');
@@ -344,7 +344,7 @@ function testFullviewUpstreamPatcherAndExtraCatalog() {
   assert.ok(fs.readFileSync(path.join(crDir, 'src', 'video_layer.h'), 'utf8').includes('masked_quads_'));
   const vlCppOut = fs.readFileSync(path.join(crDir, 'src', 'video_layer.cpp'), 'utf8');
   assert.ok(vlCppOut.includes('if (ma <= 0.002) discard;'));
-  assert.ok(vlCppOut.includes('ax < 420.0 - fPx') && vlCppOut.includes('sdTopSide') && vlCppOut.includes('sdBotSide') && vlCppOut.includes('topY = 82.0 + 32.0 * tTop * tTop') && vlCppOut.includes('botY = 616.0 - 4.0 * tBot * tBot') && vlCppOut.includes('fEdge'));
+  assert.ok(vlCppOut.includes('ax < 420.0 - fPx') && vlCppOut.includes('830.0 + u * (-50.0 - 125.0 * u - 82.0 * u2 * u)') && vlCppOut.includes('topY = 66.0 + 44.0 * tTop * tTop') && vlCppOut.includes('botY = 618.0 - 6.0 * tBot * tBot') && vlCppOut.includes('fEdge'));
   assert.ok(vlCppOut.includes('halfW = 560.0 - 220.0 * aDy') && vlCppOut.includes('sqrt(dy * dy + 0.025)') && !vlCppOut.includes('leftX = 612.0') && vlCppOut.includes('112.0 - wy') && vlCppOut.includes('wy - 608.0'));
   assert.ok(vlCppOut.includes('VideoLayer::set_mask()'));
   const mfOut = fs.readFileSync(path.join(wocDir, 'src', 'map_feed.cpp'), 'utf8');
@@ -438,7 +438,7 @@ function testOverlayRendererFullviewMapHost() {
   const lastHost = calls.hosts[calls.hosts.length - 1];
   assert.strictEqual(lastHost.into, 'panel');
   assert.deepStrictEqual(lastHost.opts, {
-    target: 'map', x: 144, y: 0, w: 1632, h: 668, src_x: 0, src_y: 0, src_w: 1088, src_h: 444, shown: 1, mask_mode: 1, mask_feather: 52
+    target: 'map', x: 112, y: 0, w: 1696, h: 668, src_x: 0, src_y: 0, src_w: 1088, src_h: 444, shown: 1, mask_mode: 1, mask_feather: 52
   });
   assert.strictEqual(calls.effects.length, 0, 'video-shader cutout must NOT create any separate effect layer');
   assert.strictEqual(r.lastSummary.bezelMaskMode, 'dials');

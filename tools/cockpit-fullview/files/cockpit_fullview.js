@@ -232,7 +232,7 @@ function repairClusterRenderConf(crDir, opts) {
 
   if (nextText !== origText || !hadLocalConf) {
     fs.writeFileSync(localConfPath, nextText, 'utf8');
-    fs.writeFileSync(path.join(crDir, 'boot-fullview.conf'), '28\n', 'utf8');
+    fs.writeFileSync(path.join(crDir, 'boot-fullview.conf'), '52\n', 'utf8');
     tryRestartService('cluster-render.service', opts);
     return {
       changed: true,
@@ -242,8 +242,9 @@ function repairClusterRenderConf(crDir, opts) {
     };
   }
   var bootPath = path.join(crDir, 'boot-fullview.conf');
-  if (!fs.existsSync(bootPath)) {
-    fs.writeFileSync(bootPath, '28\n', 'utf8');
+  var curBoot = fs.existsSync(bootPath) ? fs.readFileSync(bootPath, 'utf8').trim() : '';
+  if (curBoot !== '52') {
+    fs.writeFileSync(bootPath, '52\n', 'utf8');
     tryRestartService('cluster-render.service', opts);
     return { changed: true, configuredYield: true };
   }

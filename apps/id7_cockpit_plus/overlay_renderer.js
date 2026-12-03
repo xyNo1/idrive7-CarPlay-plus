@@ -864,9 +864,9 @@ class OverlayRenderer {
         const srcH = Math.max(32, Math.min(ms.h, Math.floor((ms.h * dstH) / 720) & ~1));
         return {
             target: 'map',
-            x: 144,
+            x: 112,
             y: 0,
-            w: 1632,
+            w: 1696,
             h: dstH,
             src_x: 0,
             src_y: 0,

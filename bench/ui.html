@@ -74,7 +74,8 @@
     <label><input type="checkbox" id="carView" checked> 显示实车表圈框架</label>
     <label>仪表底图:
       <select id="clusterStyle">
-        <option value="alpina" selected>G20 330i 阿尔宾娜 KOMBI4 (FullView 1632×720)</option>
+        <option value="bmw320li" selected>BMW 320Li 实车原厂 KOMBI4 (1920×720 标定)</option>
+        <option value="alpina">G20 330i 阿尔宾娜 KOMBI4 (矢量)</option>
         <option value="media">对比：530e 混动实拍 + 媒体封面</option>
         <option value="edrive">对比：530e 混动实拍 + eDrive</option>
         <option value="autohold">对比：530e 公制实拍 + AUTO H</option>
@@ -152,7 +153,7 @@ const hudCtx = hudCv.getContext('2d');
 
 let carView = true;
 let showGuides = false;
-let clusterStyle = 'alpina';
+let clusterStyle = 'bmw320li';
 let mapSource = 'carplay';
 let bmwSecondSpeed = false;
 let simMode = 'demo';
@@ -344,6 +345,7 @@ function appendLog(line) {
 
 // --- Photo-Exact BMW G30 530e Live Cockpit Professional (1920x720) & HUD (800x480) ---
 const SCENE_ASSETS = {
+  bmw320li: '/assets/cluster_320li.png',
   media: '/assets/cluster_530e_media.jpg',
   edrive: '/assets/cluster_530e_edrive.jpg',
   autohold: '/assets/cluster_530e_autohold.jpg',
@@ -592,49 +594,98 @@ function drawSyntheticClusterFallback(ctx) {
 }
 
 let cachedBezelCanvas = null;
-let cachedBezelFeather = -1;
+let cachedMaskCanvas = null;
+let cachedMaskKey = '';
 
-function getSplitEllipseBezelCanvas(featherPx) {
-  const fPx = typeof featherPx === 'number' && featherPx > 1 ? featherPx : 168;
-  if (cachedBezelCanvas && cachedBezelFeather === fPx) return cachedBezelCanvas;
+function getExactShaderMaskCanvas(rx, ry, rw, rh, maskMode, featherPx) {
+  const fPx = Math.max(28, Math.min(160, typeof featherPx === 'number' && featherPx > 1 ? featherPx : 52));
+  const key = [rx, ry, rw, rh, maskMode, Math.round(fPx)].join('|');
+  if (cachedMaskCanvas && cachedMaskKey === key) return cachedMaskCanvas;
   const cv = document.createElement('canvas');
-  cv.width = 1632;
-  cv.height = 720;
+  cv.width = rw;
+  cv.height = rh;
   const ctx = cv.getContext('2d');
-  const img = ctx.createImageData(1632, 720);
+  const img = ctx.createImageData(rw, rh);
   const d = img.data;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const smoothstep = (e0, e1, v) => {
-    const t = Math.max(0, Math.min(1, (v - e0) / (e1 - e0)));
+    const t = clamp((v - e0) / (e1 - e0), 0, 1);
     return t * t * (3 - 2 * t);
   };
-  const f = Math.max(0.04, Math.min(0.45, fPx / 816.0));
-  for (let y = 0; y < 720; y++) {
-    const ry = y < 374 ? 354.0 : 408.0;
-    const dy = (y - 374.0) / ry;
-    const dy2 = dy * dy;
-    const botFade = 1.0 - smoothstep(0.0, 20.0, 720.0 - y);
-    const rowOff = y * 1632;
-    for (let x = 0; x < 1632; x++) {
-      const dx = (x - 816.0) / 816.0;
-      const e = Math.sqrt(dx * dx + dy2);
-      const arcA = smoothstep(1.0 - f, 1.0, e);
-      const a = Math.max(arcA, botFade);
-      if (a > 0.002) {
+  const smin_m = (a, b, k) => {
+    const h = clamp(0.5 + 0.5 * (b - a) / k, 0, 1);
+    return b * (1 - h) + a * h - k * h * (1 - h);
+  };
+  const fEdge = clamp(fPx * 1.15, 28.0, 180.0);
+  for (let y = 0; y < rh; y++) {
+    const wy = ry + y;
+    const rowOff = y * rw;
+    for (let x = 0; x < rw; x++) {
+      const wx = rx + x;
+      const ax = Math.abs(wx - 960.0);
+      let ma = 1.0;
+      if (maskMode < 1.5) {
+        let halfW, dHalf;
+        if (wy <= 338.0) {
+          const u = clamp((338.0 - wy) * (1.0 / 238.0), 0.0, 1.4);
+          const u2 = u * u;
+          halfW = 830.0 + u * (-50.0 - 125.0 * u - 82.0 * u2 * u);
+          dHalf = (50.0 + 250.0 * u + 328.0 * u2 * u) * (1.0 / 238.0);
+        } else {
+          const v = clamp((wy - 338.0) * (1.0 / 262.0), 0.0, 1.4);
+          halfW = 830.0 + v * (-82.0 - 93.0 * v);
+          dHalf = (-82.0 - 186.0 * v) * (1.0 / 262.0);
+        }
+        const sdSide = (ax - halfW) / Math.sqrt(1.0 + dHalf * dHalf);
+        const tTop = Math.max(0.0, (ax - 240.0) * (1.0 / 380.0));
+        const topY = 66.0 + 44.0 * tTop * tTop;
+        const sdTop = topY - wy;
+        const tBot = clamp(ax * (1.0 / 600.0), 0.0, 1.0);
+        const botY = 618.0 - 6.0 * tBot * tBot;
+        const sdBot = wy - botY;
+        let sd = -smin_m(-sdSide, -sdTop, 26.0);
+        sd = -smin_m(-sd, -sdBot, 24.0);
+        const ma0 = 1.0 - smoothstep(-fEdge, 0.0, sd);
+        ma = ma0 * (0.40 + 0.60 * ma0);
+      } else {
+        const dy = (wy - 360.0) / 248.0;
+        const sdTop = 112.0 - wy;
+        const sdBot = wy - 608.0;
+        const fC = clamp(fPx * 0.85, 24.0, 88.0);
+        const aDy = Math.sqrt(dy * dy + 0.025);
+        const halfW = 560.0 - 220.0 * aDy;
+        const dHalf = (-220.0 * (dy / aDy)) / 248.0;
+        const sdSide = (ax - halfW) / Math.sqrt(1.0 + dHalf * dHalf);
+        let sd = -smin_m(-sdSide, -sdTop, 30.0);
+        sd = -smin_m(-sd, -sdBot, 30.0);
+        ma = 1.0 - smoothstep(-fC, 0.0, sd);
+      }
+      if (ma > 0.002) {
         const o = (rowOff + x) * 4;
-        d[o] = 2; d[o + 1] = 4; d[o + 2] = 9;
-        d[o + 3] = Math.round(Math.min(1, a) * 255);
+        d[o] = 255; d[o + 1] = 255; d[o + 2] = 255;
+        d[o + 3] = Math.round(ma * 255);
       }
     }
   }
   ctx.putImageData(img, 0, 0);
-  cachedBezelCanvas = cv;
-  cachedBezelFeather = fPx;
+  cachedMaskCanvas = cv;
+  cachedMaskKey = key;
   return cv;
 }
 
-function drawHostedFullviewMap(ctx, rect, applyBezelMask, featherPx) {
+let mapOffscreenCanvas = null;
+
+function drawHostedFullviewMap(mainCtx, rect, maskMode, featherPx) {
   const rx = rect.x, ry = rect.y, rw = rect.w, rh = rect.h;
+  if (!mapOffscreenCanvas || mapOffscreenCanvas.width !== rw || mapOffscreenCanvas.height !== rh) {
+    mapOffscreenCanvas = document.createElement('canvas');
+    mapOffscreenCanvas.width = rw;
+    mapOffscreenCanvas.height = rh;
+  }
+  const ctx = mapOffscreenCanvas.getContext('2d');
+  ctx.clearRect(0, 0, rw, rh);
   ctx.save();
+  ctx.translate(-rx, -ry);
   ctx.beginPath();
   if (rw < 1400) {
     ctx.roundRect(rx, ry, rw, rh, 18);
@@ -740,11 +791,15 @@ function drawHostedFullviewMap(ctx, rect, applyBezelMask, featherPx) {
   ctx.moveTo(cx + 5, puckY - 12); ctx.lineTo(cx + 15, puckY + 10); ctx.lineTo(cx + 5, puckY + 5); ctx.lineTo(cx - 5, puckY + 10);
   ctx.closePath(); ctx.fill();
 
-  // Apply real split-ellipse KOMBI4 bezel corner fade (BEZEL_MASK_FS parity!)
-  if (applyBezelMask && rw >= 1600 && rh >= 700) {
-    ctx.drawImage(getSplitEllipseBezelCanvas(featherPx), rx, ry);
-  }
   ctx.restore();
+  // Apply exact alpha cutout mask (1:1 parity with C++ kMaskAtlasFragmentShader!)
+  if (maskMode > 0 && rw >= 1400) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.drawImage(getExactShaderMaskCanvas(rx, ry, rw, rh, maskMode, featherPx), 0, 0);
+    ctx.restore();
+  }
+  mainCtx.drawImage(mapOffscreenCanvas, rx, ry);
 }
 
 function drawAlpinaKombiForeground(ctx) {
@@ -880,10 +935,12 @@ function drawClusterMapAndForeground(ctx) {
 
   if (mapSource === 'carplay') {
     if (hosted) {
-      drawHostedFullviewMap(ctx, hosted, Boolean(effectLayer), bezelFeather);
+      const mMode = hosted.mask_mode > 0 ? hosted.mask_mode : (effectLayer ? 1 : 0);
+      const mFeather = hosted.mask_feather > 1 ? hosted.mask_feather : bezelFeather;
+      drawHostedFullviewMap(ctx, hosted, mMode, mFeather);
     } else {
       // Unhosted / Map Host Off: small stock 0x100 window
-      drawHostedFullviewMap(ctx, { x: 664, y: 126, w: 528, h: 452 }, false, bezelFeather);
+      drawHostedFullviewMap(ctx, { x: 664, y: 126, w: 528, h: 452 }, 0, bezelFeather);
     }
   }
 
