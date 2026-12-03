@@ -18,8 +18,8 @@ const UPSTREAM_PINS = {
   idriveAppsCommit: '9da968c8644ef4f6bcce174b0836f9f24d8db7fb',
   mguStoreRepo: 'robertnisipeanu/mgu-store',
   mguStoreCommit: '37702a880f1ed5fd346f4c944127fb276920be9c',
-  clusterRenderVersion: '2.9.11',
-  wazeOnClusterVersion: '2.9.5',
+  clusterRenderVersion: '2.9.12',
+  wazeOnClusterVersion: '2.9.6',
   robertnWazeAppVersion: '0.6.17',
   mguRenderVersion: '0.6.26'
 };
@@ -97,34 +97,19 @@ const MASK_VIDEO_SHADERS_CPP = [
   '            if (ax < 420.0 - fPx && wy > 130.0 + fPx && wy < 560.0 - fPx) {',
   '                ma = 1.0;',
   '            } else {',
-  '                float halfW;',
-  '                float invSec;',
-  '                if (wy <= 360.0) {',
-  '                    float u = clamp((360.0 - wy) * (1.0 / 237.0), 0.0, 1.4);',
-  '                    halfW = 804.0 + u * (-68.0 + u * (-208.0 + u * (155.0 - 140.0 * u)));',
-  '                    invSec = clamp(0.9935 + u * (-0.4654 - 0.1617 * u), 0.25, 1.0);',
-  '                } else {',
-  '                    float v = clamp((wy - 360.0) * (1.0 / 239.0), 0.0, 1.4);',
-  '                    halfW = 804.0 + v * (-24.0 + v * (-106.0 + 14.0 * v));',
-  '                    invSec = clamp(1.0045 + v * (-0.3000 + 0.0061 * v), 0.65, 1.0);',
-  '                }',
-  '                float sdSide = (ax - halfW) * invSec;',
-  '                float tTop = max(0.0, (ax - 220.0) * (1.0 / 480.0));',
-  '                float topY = 96.0 + 38.0 * tTop * tTop;',
+  '                float sdTopSide = (ax - (800.0 - 0.564 * (365.0 - wy))) * 0.871;',
+  '                float sdBotSide = (ax - (800.0 - 0.600 * (wy - 365.0))) * 0.8575;',
+  '                float sdSide = -smin_m(-sdTopSide, -sdBotSide, 28.0);',
+  '                float tTop = max(0.0, (ax - 220.0) * (1.0 / 440.0));',
+  '                float topY = 82.0 + 32.0 * tTop * tTop;',
   '                float sdTop = topY - wy;',
   '                float tBot = clamp(ax * (1.0 / 560.0), 0.0, 1.0);',
-  '                float botY = 606.0 - 8.0 * tBot * tBot;',
+  '                float botY = 616.0 - 4.0 * tBot * tBot;',
   '                float sdBot = wy - botY;',
-  '                float luma = dot(rgb, vec3(0.299, 0.587, 0.114));',
-  '                float dayBoost = smoothstep(0.60, 0.90, luma);',
-  '                float fSide = fPx * (1.0 + 0.35 * dayBoost);',
-  '                float fTop = clamp(fPx * (0.85 + 0.25 * dayBoost), 24.0, 92.0);',
-  '                float fBot = clamp(fPx * 0.85, 28.0, 64.0);',
-  '                float kCorner = clamp(36.0 / fPx, 0.55, 1.35);',
-  '                float nd = -smin_m(-(sdSide / fSide), -(sdTop / fTop), kCorner);',
-  '                nd = -smin_m(-nd, -(sdBot / fBot), 0.55);',
-  '                ma = 1.0 - smoothstep(-1.0, 0.0, nd);',
-  '                ma = ma * (1.0 - 0.35 * dayBoost * (1.0 - ma));',
+  '                float sd = -smin_m(-sdSide, -sdTop, 42.0);',
+  '                sd = -smin_m(-sd, -sdBot, 28.0);',
+  '                float fEdge = clamp(fPx * 0.75, 20.0, 120.0);',
+  '                ma = 1.0 - smoothstep(-fEdge, 0.0, sd);',
   '            }',
   '        } else {',
   '            float dy = (wy - 360.0) / 248.0;',
@@ -187,34 +172,19 @@ const MASK_VIDEO_SHADERS_CPP = [
   '            if (ax < 420.0 - fPx && wy > 130.0 + fPx && wy < 560.0 - fPx) {',
   '                ma = 1.0;',
   '            } else {',
-  '                float halfW;',
-  '                float invSec;',
-  '                if (wy <= 360.0) {',
-  '                    float u = clamp((360.0 - wy) * (1.0 / 237.0), 0.0, 1.4);',
-  '                    halfW = 804.0 + u * (-68.0 + u * (-208.0 + u * (155.0 - 140.0 * u)));',
-  '                    invSec = clamp(0.9935 + u * (-0.4654 - 0.1617 * u), 0.25, 1.0);',
-  '                } else {',
-  '                    float v = clamp((wy - 360.0) * (1.0 / 239.0), 0.0, 1.4);',
-  '                    halfW = 804.0 + v * (-24.0 + v * (-106.0 + 14.0 * v));',
-  '                    invSec = clamp(1.0045 + v * (-0.3000 + 0.0061 * v), 0.65, 1.0);',
-  '                }',
-  '                float sdSide = (ax - halfW) * invSec;',
-  '                float tTop = max(0.0, (ax - 220.0) * (1.0 / 480.0));',
-  '                float topY = 96.0 + 38.0 * tTop * tTop;',
+  '                float sdTopSide = (ax - (800.0 - 0.564 * (365.0 - wy))) * 0.871;',
+  '                float sdBotSide = (ax - (800.0 - 0.600 * (wy - 365.0))) * 0.8575;',
+  '                float sdSide = -smin_m(-sdTopSide, -sdBotSide, 28.0);',
+  '                float tTop = max(0.0, (ax - 220.0) * (1.0 / 440.0));',
+  '                float topY = 82.0 + 32.0 * tTop * tTop;',
   '                float sdTop = topY - wy;',
   '                float tBot = clamp(ax * (1.0 / 560.0), 0.0, 1.0);',
-  '                float botY = 606.0 - 8.0 * tBot * tBot;',
+  '                float botY = 616.0 - 4.0 * tBot * tBot;',
   '                float sdBot = wy - botY;',
-  '                float luma = dot(c, vec3(0.299, 0.587, 0.114));',
-  '                float dayBoost = smoothstep(0.60, 0.90, luma);',
-  '                float fSide = fPx * (1.0 + 0.35 * dayBoost);',
-  '                float fTop = clamp(fPx * (0.85 + 0.25 * dayBoost), 24.0, 92.0);',
-  '                float fBot = clamp(fPx * 0.85, 28.0, 64.0);',
-  '                float kCorner = clamp(36.0 / fPx, 0.55, 1.35);',
-  '                float nd = -smin_m(-(sdSide / fSide), -(sdTop / fTop), kCorner);',
-  '                nd = -smin_m(-nd, -(sdBot / fBot), 0.55);',
-  '                ma = 1.0 - smoothstep(-1.0, 0.0, nd);',
-  '                ma = ma * (1.0 - 0.35 * dayBoost * (1.0 - ma));',
+  '                float sd = -smin_m(-sdSide, -sdTop, 42.0);',
+  '                sd = -smin_m(-sd, -sdBot, 28.0);',
+  '                float fEdge = clamp(fPx * 0.75, 20.0, 120.0);',
+  '                ma = 1.0 - smoothstep(-fEdge, 0.0, sd);',
   '            }',
   '        } else {',
   '            float dy = (wy - 360.0) / 248.0;',
@@ -745,18 +715,21 @@ function patchIdriveApps(rootDir) {
   crComp.uninstallable = true;
   fs.writeFileSync(crCompPath, JSON.stringify(crComp, null, 2) + '\n', 'utf8');
 
-  // 3. Configure waze-on-cluster defaults for crisp 1632x720 hosted FullView & engine-off standby keep-alive (keep opt-in keys = 0 for opt_in_test)
+  // 3. Configure waze-on-cluster defaults for balanced 1224x540 (34:15, -44% pixels vs 1632x720) @ 30fps
+  // with higher dirty_threshold & longer freeze_ms to prevent MGU->KOMBI4 bandwidth drops & phone overheating.
   const wocConfPath = path.join(wocDir, 'waze-on-cluster.conf');
   let wocConf = fs.readFileSync(wocConfPath, 'utf8');
-  wocConf = setIniLine(wocConf, 'tex_size', '1632x720');
+  wocConf = setIniLine(wocConf, 'tex_size', '1224x540');
   wocConf = setIniLine(wocConf, 'idle_ms', '600000');
   wocConf = setIniLine(wocConf, 'stall_ms', '60000');
+  if (/^dirty_threshold\s*=/m.test(wocConf)) wocConf = setIniLine(wocConf, 'dirty_threshold', '12');
+  if (/^freeze_ms\s*=/m.test(wocConf)) wocConf = setIniLine(wocConf, 'freeze_ms', '20000');
   fs.writeFileSync(wocConfPath, wocConf, 'utf8');
 
-  // 3b. Scale/crop unhosted 1632x720 frame to crisp ~1.33x centered zoom in native 1088x480 mode
+  // 3b. Scale/crop unhosted 1224x540/1632x720 frame to crisp ~1.33x centered zoom in native 1088x480 mode
   patchNativeMapZoom(wocDir);
 
-  // 4. Patch patchd.js so --panel high defaults to 1632x720 when waze-on-cluster.conf sets tex_size = 1632x720
+  // 4. Patch patchd.js so --panel high defaults to 1224x540 when waze-on-cluster.conf sets tex_size = 1224x540
   // (Leaving mock unit tests without that conf expecting 1088x480 passing 100%)
   const patchdPath = path.join(wocDir, 'patch', 'patchd.js');
   let patchd = fs.readFileSync(patchdPath, 'utf8');
@@ -770,8 +743,8 @@ function patchIdriveApps(rootDir) {
         "        var cf = fs.existsSync('/var/opt/waze-on-cluster/current/waze-on-cluster.conf')",
         "            ? '/var/opt/waze-on-cluster/current/waze-on-cluster.conf'",
         "            : '/var/opt/waze-on-cluster/waze-on-cluster.conf';",
-        "        if (fs.existsSync(cf) && /^\\s*tex_size\\s*=\\s*1632x720\\b/m.test(fs.readFileSync(cf, 'utf8'))) {",
-        "            return ['--res', '1632x720', '--safe', '840x570+396+40'];",
+        "        if (fs.existsSync(cf) && /^\\s*tex_size\\s*=\\s*(?:1224x540|1632x720)\\b/m.test(fs.readFileSync(cf, 'utf8'))) {",
+        "            return ['--res', '1224x540', '--safe', '630x428+296+30'];",
         '        }',
         '    } catch (e) {}',
         '    return [];',
@@ -791,7 +764,7 @@ function patchIdriveApps(rootDir) {
       patchd = replaceExactOrThrow(
         patchd,
         'var keep = rec && rec.enabled === true && Array.isArray(rec.args) && rec.args.length ? rec.args : null;',
-        "var keep = rec && rec.enabled === true && Array.isArray(rec.args) && rec.args.length ? rec.args.map(function (a) { return a === '690x490+380+110' ? '840x570+396+40' : a; }) : null;",
+        "var keep = rec && rec.enabled === true && Array.isArray(rec.args) && rec.args.length ? rec.args.map(function (a) { if (a === '1632x720') return '1224x540'; if (a === '690x490+380+110' || a === '840x570+396+40') return '630x428+296+30'; return a; }) : null;",
         'patch/patchd.js keep migration'
       );
     }
@@ -799,7 +772,7 @@ function patchIdriveApps(rootDir) {
   }
 
   // 4b. Patch carplay_locate.js so ShowUI requests pure map-only mode (maps:/car/instrumentcluster/map, itemType 1)
-  // on the head unit when tex_size = 1632x720, suppressing Apple Maps' duplicate grey turn card & ETA pill
+  // on the head unit when tex_size = 1224x540/1632x720, suppressing Apple Maps' duplicate grey turn card & ETA pill
   // while leaving host unit tests (where /var/opt/waze-on-cluster is absent) on stock ?showETA=yes.
   const locatePath = path.join(wocDir, 'patch', 'carplay_locate.js');
   if (fs.existsSync(locatePath)) {
@@ -815,7 +788,7 @@ function patchIdriveApps(rootDir) {
           "        var cf = _fs.existsSync('/var/opt/waze-on-cluster/current/waze-on-cluster.conf')",
           "            ? '/var/opt/waze-on-cluster/current/waze-on-cluster.conf'",
           "            : '/var/opt/waze-on-cluster/waze-on-cluster.conf';",
-          "        return _fs.existsSync(cf) && /^\\s*tex_size\\s*=\\s*1632x720\\b/m.test(_fs.readFileSync(cf, 'utf8'));",
+          "        return _fs.existsSync(cf) && /^\\s*tex_size\\s*=\\s*(?:1224x540|1632x720)\\b/m.test(_fs.readFileSync(cf, 'utf8'));",
           '    } catch (e) { return false; }',
           '})();',
           '/* COCKPIT_MAP_ONLY_SHOWUI */',
@@ -846,15 +819,15 @@ function patchIdriveApps(rootDir) {
     fs.writeFileSync(wocRelPath, JSON.stringify(wocRel, null, 2) + '\n', 'utf8');
   }
 
-  // 6. Patch Maps on cluster UI (_outdated) so 1632x720 + 840x570+396+40 shows "Patched" instead of "Update needed"
+  // 6. Patch Maps on cluster UI (_outdated) so 1224x540 + 630x428+296+30 shows "Patched" instead of "Update needed"
   const wocCtrlPath = path.join(wocAppDir, 'src', 'waze_cluster_control.js');
   if (fs.existsSync(wocCtrlPath)) {
     let wocCtrl = fs.readFileSync(wocCtrlPath, 'utf8');
-    if (wocCtrl.indexOf("'1632x720'") === -1) {
+    if (wocCtrl.indexOf("'1224x540'") === -1) {
       wocCtrl = replaceExactOrThrow(
         wocCtrl,
         "(ps.res && ps.res !== SIZE) || (ps.safe && ps.safe !== SAFE) || ps.mapurl === 'no-eta'",
-        "(ps.res && ps.res !== SIZE && ps.res !== '1632x720') || (ps.safe && ps.safe !== SAFE && ps.safe !== '840x570+396+40') || ps.mapurl === 'no-eta'",
+        "(ps.res && ps.res !== SIZE && ps.res !== '1224x540' && ps.res !== '1632x720') || (ps.safe && ps.safe !== SAFE && ps.safe !== '630x428+296+30' && ps.safe !== '840x570+396+40') || ps.mapurl === 'no-eta'",
         'apps/robertn_waze_cluster/src/waze_cluster_control.js'
       );
       fs.writeFileSync(wocCtrlPath, wocCtrl, 'utf8');

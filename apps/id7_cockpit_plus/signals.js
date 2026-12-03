@@ -1737,7 +1737,9 @@ class SignalHub {
                 if (!v || typeof v !== 'object') return;
                 const p = PROGRAMS[v.displayProgramGearbox];
                 this.live.mdriveProgram = p || 'D';
-                this.live.mdriveActive = true;
+                if (v.drivelogic || v.mMode || /DRIVELOGIC|M1|M2/i.test(String(v.displayProgramGearbox || ''))) {
+                    this.live.mdriveActive = true;
+                }
                 markReal();
             },
         });

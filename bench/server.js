@@ -263,7 +263,7 @@ const ipcServer = net.createServer((socket) => {
 function findPython() {
     const candidates = [process.env.PYTHON].concat(process.platform === 'win32'
         ? [
-            'python3', 'python', 'py',
+            'python', 'py',
             path.join(process.env.LOCALAPPDATA || '', 'Python', 'bin', 'python.exe'),
             path.join(process.env.LOCALAPPDATA || '', 'Python', 'bin', 'python3.exe'),
         ]

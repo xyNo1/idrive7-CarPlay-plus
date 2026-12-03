@@ -233,6 +233,8 @@ function drawLightningBolt(cv, x0, y0, col, heightPx) {
 
 // Shifted +16px down so there is generous breathing room under the main digital speed digits while clearing the traffic light sign (>=536)
 const BELOW_SPEED_BASE = { x: 392, y: 445, w: 214, h: 84 };
+// Bottom-left real-time fuel / efficiency readout right next to OEM clock (14:37 at x≈475..570)
+const BOTTOM_FUEL_BASE = { x: 604, y: 650, w: 196, h: 48 };
 // Strictly x >= 1461 so we NEVER overlap KOMBI4's GEAR_WIN (1380..1460), which both clips digits
 // and latches BMW's safety BLACK_BOX over the Right Wing (1406..1597, 342..419).
 const GEAR_D_BASE = { x: 1461, y: 650, w: 26, h: 56 };
@@ -276,7 +278,7 @@ const MAP_RIGHT_RECT = { x: 680, y: 374, w: 228, h: 74 };
 
 const CLUSTER_LAYER_NAMES = ['below_speed', 'gear_d', 'brake_rail', 'corner_left', 'corner_right'];
 const PANEL_ALL_LAYERS = [
-    'below_speed', 'gear_d', 'gear_badge', 'cabin_temp', 'brake_rail', 'corner_left', 'corner_right',
+    'below_speed', 'bottom_fuel', 'gear_d', 'gear_badge', 'cabin_temp', 'brake_rail', 'corner_left', 'corner_right',
     'hv_soc_gauge', 'right_widget', 'speed', 'guidance_turn_card', 'eta_pill',
 ];
 const MAP_LAYER_NAMES = ['map_speed', 'map_left', 'map_right'];
@@ -1239,11 +1241,12 @@ class OverlayRenderer {
         const isPhevCar = Boolean(profile && profile.vehicleType === 'phev');
         const autoSafeBottom = Boolean(isBevCar || t.mdriveActive || legacyProfileCompat);
         const rawClusterProfile = safeMinimal ? 'safe_minimal' : (autoSafeBottom ? 'm_compat' : 'standard');
-        const rawGearDisplay = s.gearDisplay === 'left_of_speed' ? 'below_speed' : (s.gearDisplay || 'below_speed');
-        const gearDisplay = isBevCar ? 'off' : ((autoSafeBottom && rawGearDisplay === 'next_to_d') ? 'below_speed' : rawGearDisplay);
+        const rawGearDisplay = s.gearDisplay === 'left_of_speed' ? 'below_speed' : (s.gearDisplay || 'next_to_d');
+        const gearDisplay = isBevCar ? 'off' : ((t.mdriveActive && rawGearDisplay === 'next_to_d') ? 'below_speed' : rawGearDisplay);
         const belowSpeedLine1 = s.belowSpeedLine1 || 'off';
         const belowSpeedLine2 = s.belowSpeedLine2 || 'off';
-        const showBsLine1 = belowSpeedLine1 !== 'off';
+        const showBsLine1 = belowSpeedLine1 !== 'off' && belowSpeedLine1 !== 'bottom_time';
+        const showBottomFuel = belowSpeedLine1 === 'bottom_time';
         const showBsLine2 = belowSpeedLine2 !== 'off';
         const brakeMode = s.brakeIndicator || 'bar_num';
         const cornerLeftMode = s.cornerLeftDisplay || 'oil_cool';
@@ -1548,6 +1551,36 @@ class OverlayRenderer {
                 this._setVisible('below_speed', false);
             }
 
+            // 1a1. Bottom-left real-time fuel / efficiency next to OEM clock
+            if (showBottomFuel && hero) {
+                const bfRect = {
+                    x: clamp(BOTTOM_FUEL_BASE.x + cx, 592, 624),
+                    y: clamp(BOTTOM_FUEL_BASE.y + cy, 644, 658),
+                    w: BOTTOM_FUEL_BASE.w,
+                    h: BOTTOM_FUEL_BASE.h,
+                };
+                const lBf = this._ensureOrLocal('bottom_fuel', Object.assign({ target: 'panel', visible: true, z: 12 }, bfRect));
+                const bfVal = String(hero.value !== undefined ? hero.value : '--');
+                const bfUnit = hero.unit ? String(hero.unit) : '';
+                const bfKey = [bfVal, bfUnit, heroCol, heroUnitCol].join('|');
+                if (bfKey !== lBf._renderedKey || (this.cr && !lBf.prevBuf)) {
+                    lBf.cv.clear(COL.clear);
+                    const valSz = 28;
+                    const unitSz = 16;
+                    const baseY = 35;
+                    drawTextOutline(lBf.cv, bfVal, 2, baseY, valSz, heroCol || COL.white, { font: 'bold', align: 'left' });
+                    if (bfUnit) {
+                        const vw = Math.ceil(lBf.cv.textWidth(bfVal, valSz, { font: 'bold' }));
+                        drawTextOutline(lBf.cv, bfUnit, 2 + vw + 6, baseY, unitSz, '#c8d4e3', { font: 'bold', align: 'left' });
+                    }
+                    lBf._renderedKey = bfKey;
+                }
+                this._setVisible('bottom_fuel', true);
+                this._upload('bottom_fuel');
+            } else {
+                this._setVisible('bottom_fuel', false);
+            }
+
             // 1a2. Motorsport Digital Speed Overlay (centered capsule when glass plate active; OEM right-unit when frameless)
             if (showClusterSpeed) {
                 const spNx = clamp(Number(s.speedOverlayNudgeX) || 0, -300, 960);
@@ -1709,7 +1742,7 @@ class OverlayRenderer {
             }
 
             // 1b. Zone 2: Shift Position — freely movable gear_badge in below_speed mode, or GEAR_WIN-safe next_to_d
-            const showGearDigit = !autoSafeBottom && gearDisplay === 'next_to_d' && inNormalD;
+            const showGearDigit = !t.mdriveActive && gearDisplay === 'next_to_d' && inNormalD;
             if (showGearDigit) {
                 const gdNx = clamp(gearNudgeX, 0, 120);
                 const gdNy = clamp(gearNudgeY, -12, 12);

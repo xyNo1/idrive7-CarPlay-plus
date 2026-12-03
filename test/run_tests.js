@@ -3291,9 +3291,9 @@ function inBox(x, y, box) {
         assert.strictEqual(appSpec.id, 'id7_cockpit_plus');
         assert.strictEqual(appSpec.title, 'Cockpit+');
         assert.strictEqual(appSpec.loggingId, 'OA7C');
-        assert.strictEqual(appSpec.requires && appSpec.requires['cluster-render'], '2.9.11');
-        assert.strictEqual(appSpec.requires && appSpec.requires['waze-on-cluster'], '2.9.5');
-        assert.strictEqual(appSpec.requires && appSpec.requires['cockpit-fullview'], '1.1.2');
+        assert.strictEqual(appSpec.requires && appSpec.requires['cluster-render'], '2.9.12');
+        assert.strictEqual(appSpec.requires && appSpec.requires['waze-on-cluster'], '2.9.6');
+        assert.strictEqual(appSpec.requires && appSpec.requires['cockpit-fullview'], '1.1.3');
         assert(!appSpec.npmFiles, 'jpeg_decoder.js must be bundled directly without npmFiles');
         assert(fs.existsSync(path.join(APP_DIR, 'jpeg_decoder.js')));
 
@@ -3964,12 +3964,12 @@ function inBox(x, y, box) {
         // 1. Clean minimal defaults: belowSpeedLine1/2 & hudLine1/2/3 default to 'off', hud_main hidden, gear_badge still active
         const appSpec = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'app.json'), 'utf8'));
         const settingDefault = (k) => appSpec.settings.find((x) => x.key === k).default;
-        assert.strictEqual(settingDefault('belowSpeedLine1'), 'off');
+        assert.strictEqual(settingDefault('belowSpeedLine1'), 'bottom_time');
         assert.strictEqual(settingDefault('belowSpeedLine2'), 'off');
         assert.strictEqual(settingDefault('hudLine1'), 'off');
         assert.strictEqual(settingDefault('hudLine2'), 'off');
         assert.strictEqual(settingDefault('hudLine3'), 'off');
-        assert.strictEqual(settingDefault('gearDisplay'), 'below_speed');
+        assert.strictEqual(settingDefault('gearDisplay'), 'next_to_d');
 
         const createdLayers = [];
         class ContendCheckCR extends EventEmitter {
@@ -4005,7 +4005,7 @@ function inBox(x, y, box) {
         assert.strictEqual(rClean.lastSummary.hudLine3, 'off');
         assert.strictEqual(rClean.lastSummary.showHudMain, false, 'hud_main must stay hidden when all 3 HUD lines are off and no alert');
         assert(!rClean.layers.hud_main || !rClean.layers.hud_main.visible);
-        assert.strictEqual(rClean.layers.gear_badge.visible, true, 'D5 gear_badge must remain visible even when below-speed lines are off');
+        assert.strictEqual(rClean.layers.gear_d.visible, true, 'D5 gear_d must remain visible next to D by default');
         assert(createdLayers.length > 0 && createdLayers.every((l) => l.contend === false), 'All overlay layers must default to contend:false so stock Phone Menu is never evicted');
 
         // 2. BC Media title uses 3-tier sizing [38, 35, 32] (short -> 38px, long -> 32px)
