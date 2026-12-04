@@ -157,7 +157,7 @@ function testActivateNoOpWhenWazeAbsent() {
 
 function testAppRequiresAndSchema2Catalog() {
   const appJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'apps', 'id7_cockpit_plus', 'app.json'), 'utf8'));
-  assert.strictEqual(appJson.requires['cluster-render'], '2.9.14');
+  assert.strictEqual(appJson.requires['cluster-render'], '2.9.15');
   assert.strictEqual(appJson.requires['waze-on-cluster'], '2.9.6');
   assert.strictEqual(appJson.requires['cockpit-fullview'], '1.1.4');
 
@@ -335,7 +335,7 @@ function testFullviewUpstreamPatcherAndExtraCatalog() {
   );
 
   const res = patchIdriveApps(idriveRoot);
-  assert.strictEqual(res.clusterRenderVersion, '2.9.14');
+  assert.strictEqual(res.clusterRenderVersion, '2.9.15');
   assert.strictEqual(res.wazeOnClusterVersion, '2.9.6');
   assert.strictEqual(res.robertnWazeAppVersion, '0.6.17');
   assert.strictEqual(fs.readFileSync(path.join(crDir, 'kit', 'yuv_atlas.cpp'), 'utf8'), origAtlas, 'kit/yuv_atlas.cpp must stay untouched for upstream TraceGpu shader hash parity');
