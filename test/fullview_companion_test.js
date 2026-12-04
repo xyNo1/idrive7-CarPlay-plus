@@ -157,8 +157,8 @@ function testActivateNoOpWhenWazeAbsent() {
 
 function testAppRequiresAndSchema2Catalog() {
   const appJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'apps', 'id7_cockpit_plus', 'app.json'), 'utf8'));
-  assert.strictEqual(appJson.requires['cluster-render'], '2.9.15');
-  assert.strictEqual(appJson.requires['waze-on-cluster'], '2.9.6');
+  assert.strictEqual(appJson.requires['cluster-render'], '2.9.16');
+  assert.strictEqual(appJson.requires['waze-on-cluster'], '2.9.7');
   assert.strictEqual(appJson.requires['cockpit-fullview'], '1.1.4');
 
   const dryRes = childProcess.execFileSync(
@@ -335,8 +335,8 @@ function testFullviewUpstreamPatcherAndExtraCatalog() {
   );
 
   const res = patchIdriveApps(idriveRoot);
-  assert.strictEqual(res.clusterRenderVersion, '2.9.15');
-  assert.strictEqual(res.wazeOnClusterVersion, '2.9.6');
+  assert.strictEqual(res.clusterRenderVersion, '2.9.16');
+  assert.strictEqual(res.wazeOnClusterVersion, '2.9.7');
   assert.strictEqual(res.robertnWazeAppVersion, '0.6.17');
   assert.strictEqual(fs.readFileSync(path.join(crDir, 'kit', 'yuv_atlas.cpp'), 'utf8'), origAtlas, 'kit/yuv_atlas.cpp must stay untouched for upstream TraceGpu shader hash parity');
   assert.strictEqual(fs.readFileSync(path.join(crDir, 'kit', 'block_pack.cpp'), 'utf8'), origBlock, 'kit/block_pack.cpp must stay untouched for upstream TraceGpu shader hash parity');
@@ -344,7 +344,7 @@ function testFullviewUpstreamPatcherAndExtraCatalog() {
   assert.ok(fs.readFileSync(path.join(crDir, 'src', 'video_layer.h'), 'utf8').includes('masked_quads_'));
   const vlCppOut = fs.readFileSync(path.join(crDir, 'src', 'video_layer.cpp'), 'utf8');
   assert.ok(vlCppOut.includes('if (ma <= 0.002) discard;'));
-  assert.ok(vlCppOut.includes('ax < 420.0 - fPx') && vlCppOut.includes('834.0 - 208.0 * u * u / den') && vlCppOut.includes('topY = 50.0 + 64.0 * tTop * tTop') && vlCppOut.includes('botY = 634.0 - 12.0 * tBot * tBot') && vlCppOut.includes('fEdge'));
+  assert.ok(vlCppOut.includes('ax < 560.0 - fSide') && vlCppOut.includes('834.0 - 208.0 * u * u / den') && vlCppOut.includes('topY = 50.0 + 64.0 * tTop * tTop') && vlCppOut.includes('botY = 634.0 - 12.0 * tBot * tBot') && vlCppOut.includes('fEdge'));
   assert.ok(vlCppOut.includes('halfW = 560.0 - 220.0 * aDy') && vlCppOut.includes('sqrt(dy * dy + 0.025)') && !vlCppOut.includes('leftX = 612.0') && vlCppOut.includes('112.0 - wy') && vlCppOut.includes('wy - 608.0'));
   assert.ok(vlCppOut.includes('VideoLayer::set_mask()'));
   const mfOut = fs.readFileSync(path.join(wocDir, 'src', 'map_feed.cpp'), 'utf8');

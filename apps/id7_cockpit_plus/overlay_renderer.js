@@ -949,11 +949,17 @@ class OverlayRenderer {
     }
 
     _readWazeStatus(nowMs) {
-        const pollMs = this.wazeShowing ? 500 : 250;
+        const pollMs = (this.wazeShowing && this.connected) ? 1000 : (this.wazeShowing ? 500 : 250);
         if (nowMs - this.lastWazeCheck < pollMs) return this.wazeShowing;
         this.lastWazeCheck = nowMs;
         try {
+            const stStat = fs.statSync(this.wazeStatusPath);
+            if (this._wazeMtime === stStat.mtimeMs && this._wazeSize === stStat.size && this.wazeStatus !== undefined) {
+                return this.wazeShowing;
+            }
             const st = JSON.parse(fs.readFileSync(this.wazeStatusPath, 'utf8'));
+            this._wazeMtime = stStat.mtimeMs;
+            this._wazeSize = stStat.size;
             this.wazeStatus = st && typeof st === 'object' ? {
                 state: String(st.state || ''),
                 target: String(st.target || ''),
@@ -962,6 +968,8 @@ class OverlayRenderer {
             } : null;
             this.wazeShowing = Boolean(st && st.state === 'showing' && (st.target === 'map' || st.target === 'panel'));
         } catch (e) {
+            this._wazeMtime = -1;
+            this._wazeSize = -1;
             this.wazeStatus = null;
             this.wazeShowing = false;
         }
@@ -972,7 +980,13 @@ class OverlayRenderer {
         if (nowMs - this.lastCrStatusCheck < 1000) return this.mapSlotLocked;
         this.lastCrStatusCheck = nowMs;
         try {
+            const crStat = fs.statSync(this.crStatusPath);
+            if (this._crMtime === crStat.mtimeMs && this._crSize === crStat.size) {
+                return this.mapSlotLocked;
+            }
             const txt = fs.readFileSync(this.crStatusPath, 'utf8');
+            this._crMtime = crStat.mtimeMs;
+            this._crSize = crStat.size;
             const lines = txt.split(/\r?\n/);
             for (let i = 0; i < lines.length; i++) {
                 const line = lines[i];
@@ -983,7 +997,10 @@ class OverlayRenderer {
                     this.mapSlotLocked = false;
                 }
             }
-        } catch (e) { /* keep cr.on('target') state when status.txt is absent */ }
+        } catch (e) {
+            this._crMtime = -1;
+            this._crSize = -1;
+        }
         return this.mapSlotLocked;
     }
 
@@ -1025,6 +1042,8 @@ class OverlayRenderer {
             rect: { x: opts.x, y: opts.y, w: opts.w, h: opts.h },
             cv: new Canvas(opts.w, opts.h),
             prevBuf: null,
+            _dirty: true,
+            _dirtyRect: null,
             visible: opts.visible !== false,
         };
         this.layers[name] = entry;
@@ -1043,11 +1062,31 @@ class OverlayRenderer {
     _upload(name, forceWhole) {
         const l = this.layers[name];
         if (!l || !this.cr) return;
+        if (!forceWhole && l.prevBuf && l._dirty === false) return;
         const nowBuf = Buffer.from(l.cv.d.buffer, l.cv.d.byteOffset, l.cv.d.length);
         if (forceWhole || !l.prevBuf) {
             this.cr.pixels(l.ref, null, nowBuf);
             l.prevBuf = Buffer.from(nowBuf);
+            l._dirty = false;
+            l._dirtyRect = null;
             this.bytesSent += nowBuf.length;
+            return;
+        }
+        const hint = l._dirtyRect;
+        l._dirty = false;
+        l._dirtyRect = null;
+        if (hint && hint.w > 0 && hint.h > 0 &&
+            hint.x >= 0 && hint.y >= 0 &&
+            hint.x + hint.w <= l.rect.w && hint.y + hint.h <= l.rect.h) {
+            const packed = packRect(nowBuf, l.rect.w, hint);
+            this.cr.pixels(l.ref, [hint], packed);
+            this.bytesSent += packed.length;
+            const stride = l.rect.w * 4;
+            const rowBytes = hint.w * 4;
+            for (let ry = 0; ry < hint.h; ry++) {
+                const off = (hint.y + ry) * stride + hint.x * 4;
+                nowBuf.copy(l.prevBuf, off, off, off + rowBytes);
+            }
             return;
         }
         const rect = changes(l.prevBuf, nowBuf, l.rect.w, l.rect.h);
@@ -1083,6 +1122,7 @@ class OverlayRenderer {
             const keys = Object.keys(this.layers);
             for (let i = 0; i < keys.length; i++) {
                 this.layers[keys[i]].prevBuf = null;
+                this.layers[keys[i]]._dirty = true;
             }
             this.log.info('cluster-render ready (panelSlot=' + this.slotStatus.panelSlot + ', canPanel=' + this.canUsePanel() + ', hostLayers=' + this.crHostLayers + ', hostMask=' + this.crHostMask + ', texts=' + this.crTexts + ')');
         });
@@ -1562,7 +1602,17 @@ class OverlayRenderer {
                     minX: 387, maxX: 412, minY: 433, maxY: 452,
                 });
                 const lBs = this._ensureOrLocal('below_speed', Object.assign({ target: 'panel', visible: true, z: 12 }, bsRect));
-                this._paintBelowSpeed(lBs.cv, hero, heroCol, heroUnitCol, subText, subCol, subBolt, bsGearStr, gearDisplay === 'below_speed' && !useStandaloneGearBadge, 108, showBsLine1, showBsLine2, belowSpeedPlate);
+                const bsReserveGear = gearDisplay === 'below_speed' && !useStandaloneGearBadge;
+                const bsKey = [
+                    hero.value, hero.unit, hero.bolt ? 1 : 0, heroCol, heroUnitCol,
+                    subText, subCol, subBolt ? 1 : 0, bsGearStr, bsReserveGear ? 1 : 0,
+                    showBsLine1 ? 1 : 0, showBsLine2 ? 1 : 0, belowSpeedPlate, bsRect.w, bsRect.h,
+                ].join('|');
+                if (bsKey !== lBs._renderedKey || (this.cr && !lBs.prevBuf)) {
+                    this._paintBelowSpeed(lBs.cv, hero, heroCol, heroUnitCol, subText, subCol, subBolt, bsGearStr, bsReserveGear, 108, showBsLine1, showBsLine2, belowSpeedPlate);
+                    lBs._renderedKey = bsKey;
+                    lBs._dirty = true;
+                }
                 this._setVisible('below_speed', true);
                 this._upload('below_speed');
             } else {
@@ -1598,6 +1648,7 @@ class OverlayRenderer {
                         drawTextOutline(lBf.cv, bfUnit, 2 + vw + 8, baseY, unitSz, '#d8e2ee', { font: 'bold', align: 'left' });
                     }
                     lBf._renderedKey = bfKey;
+                    lBf._dirty = true;
                 }
                 this._setVisible('bottom_fuel', true);
                 this._upload('bottom_fuel');
@@ -1653,6 +1704,7 @@ class OverlayRenderer {
                         if (spKey !== lSpd._renderedKey || (this.cr && !lSpd.prevBuf)) {
                             this._paintClusterSpeed(lSpd.cv, spdFmt, showSpdUnit, effFontSz, speedPlate, speedFontStyle, true);
                             lSpd._renderedKey = spKey;
+                            lSpd._dirty = true;
                         }
                         this._setVisible('speed', true);
                         this._upload('speed');
@@ -1666,6 +1718,7 @@ class OverlayRenderer {
                     if (spKey !== lSpd._renderedKey || (this.cr && !lSpd.prevBuf)) {
                         this._paintClusterSpeed(lSpd.cv, spdFmt, showSpdUnit, effFontSz, speedPlate, speedFontStyle, false);
                         lSpd._renderedKey = spKey;
+                        lSpd._dirty = true;
                     }
                     this._setVisible('speed', true);
                     this._upload('speed');
@@ -1720,6 +1773,7 @@ class OverlayRenderer {
                 if (tk !== lTc._renderedKey || (this.cr && !lTc.prevBuf)) {
                     this._paintClusterTurnCard(lTc.cv, turnCardGuide, units, turnCardPlate, turnCardScale, turnCardAlign, turnCardTextOffsetX, turnCardInRightBc);
                     lTc._renderedKey = tk;
+                    lTc._dirty = true;
                 }
                 this._setVisible('guidance_turn_card', true);
                 this._upload('guidance_turn_card');
@@ -1758,6 +1812,7 @@ class OverlayRenderer {
                 if (epKey !== lEp._renderedKey || (this.cr && !lEp.prevBuf)) {
                     this._paintClusterEtaPill(lEp.cv, clusterEtaObj, units, etaPillPlate, etaPillScale);
                     lEp._renderedKey = epKey;
+                    lEp._dirty = true;
                 }
                 this._setVisible('eta_pill', true);
                 this._upload('eta_pill');
@@ -1778,7 +1833,12 @@ class OverlayRenderer {
                 });
                 gdRect.x = Math.max(1461, gdRect.x);
                 const lGd = this._ensureOrLocal('gear_d', Object.assign({ target: 'panel', visible: true, z: 14 }, gdRect));
-                this._paintGearNextToD(lGd.cv, String(Math.round(t.gear)));
+                const gdDigit = String(Math.round(t.gear));
+                if (gdDigit !== lGd._renderedKey || (this.cr && !lGd.prevBuf)) {
+                    this._paintGearNextToD(lGd.cv, gdDigit);
+                    lGd._renderedKey = gdDigit;
+                    lGd._dirty = true;
+                }
                 this._setVisible('gear_d', true);
                 this._upload('gear_d');
             } else {
@@ -1800,6 +1860,7 @@ class OverlayRenderer {
                     lGb.cv.clear(COL.clear);
                     drawTextBoldShadow(lGb.cv, dGearText, Math.round(lGb.cv.w / 2), 30, 26, COL.white, { font: 'bold', align: 'center' });
                     lGb._renderedKey = gbKey;
+                    lGb._dirty = true;
                 }
                 this._setVisible('gear_badge', true);
                 this._upload('gear_badge');
@@ -1829,7 +1890,12 @@ class OverlayRenderer {
                         h: CABIN_TEMP_BASE.h,
                     };
                 const lCt = this._ensureOrLocal('cabin_temp', Object.assign({ target: 'panel', visible: true, z: 14 }, ctRect));
-                this._paintCabinTemp(lCt.cv, t.cabinTempC, units, t.cabinHvacMode);
+                const ctKey = [getLanguage(), formatTemp(t.cabinTempC, units).text, t.cabinHvacMode || ''].join('|');
+                if (ctKey !== lCt._renderedKey || (this.cr && !lCt.prevBuf)) {
+                    this._paintCabinTemp(lCt.cv, t.cabinTempC, units, t.cabinHvacMode);
+                    lCt._renderedKey = ctKey;
+                    lCt._dirty = true;
+                }
                 this._setVisible('cabin_temp', true);
                 this._upload('cabin_temp');
             } else {
@@ -1842,11 +1908,21 @@ class OverlayRenderer {
             });
             const lBr = this._ensureOrLocal('brake_rail', Object.assign({ target: 'panel', visible: showBrakeRail, z: 13 }, brRect));
             if (showBrakeRail) {
-                this._paintBrakeRail(
-                    lBr.cv, fg, brakeLit, Boolean(t.absActive),
-                    brakeMode === 'bar_num' && (brakeLit === 0 || !brakeHold),
-                    t.brakeBar, iceChargeKw, iceChargeLit
-                );
+                const brShowNum = brakeMode === 'bar_num' && (brakeLit === 0 || !brakeHold);
+                const brKey = [
+                    brakeLit, t.absActive ? 1 : 0, brShowNum ? 1 : 0,
+                    (typeof t.brakeBar === 'number' && isFinite(t.brakeBar) && t.brakeBar >= 1.5) ? Math.round(t.brakeBar) : -1,
+                    brakeLit > 0 ? fg.toFixed(2) : '0',
+                    iceChargeLit, (iceChargeLit > 0 && typeof iceChargeKw === 'number' && isFinite(iceChargeKw)) ? iceChargeKw.toFixed(1) : '0',
+                ].join('|');
+                if (brKey !== lBr._renderedKey || (this.cr && !lBr.prevBuf)) {
+                    this._paintBrakeRail(
+                        lBr.cv, fg, brakeLit, Boolean(t.absActive),
+                        brShowNum, t.brakeBar, iceChargeKw, iceChargeLit
+                    );
+                    lBr._renderedKey = brKey;
+                    lBr._dirty = true;
+                }
                 this._setVisible('brake_rail', true);
                 this._upload('brake_rail');
             } else {
@@ -1859,7 +1935,21 @@ class OverlayRenderer {
             });
             const lCl = this._ensureOrLocal('corner_left', Object.assign({ target: 'panel', visible: cornerLeftMode !== 'off', z: 12 }, clRect));
             if (cornerLeftMode !== 'off') {
-                this._paintCornerLeft(lCl.cv, t, units, cornerLeftMode, Number(s.coldOilC) || 75, isBevCar);
+                const coldThr = Number(s.coldOilC) || 75;
+                const clKey = [
+                    getLanguage(), cornerLeftMode, coldThr, isBevCar ? 1 : 0,
+                    formatTemp(t.oilTempC, units).text, formatTemp(t.coolantTempC, units).text,
+                    formatTemp(t.gearboxOilC, units).text, formatTemp(t.battTempC, units).text,
+                    typeof t.oilTempC === 'number' ? (t.oilTempC < coldThr ? 0 : (t.oilTempC >= 118 ? 2 : 1)) : -1,
+                    typeof t.coolantTempC === 'number' && t.coolantTempC >= 108 ? 1 : 0,
+                    typeof t.gearboxOilC === 'number' && t.gearboxOilC >= 105 ? 1 : 0,
+                    typeof t.battTempC === 'number' ? (t.battTempC < 10 ? 0 : (t.battTempC >= 42 ? 2 : 1)) : -1,
+                ].join('|');
+                if (clKey !== lCl._renderedKey || (this.cr && !lCl.prevBuf)) {
+                    this._paintCornerLeft(lCl.cv, t, units, cornerLeftMode, coldThr, isBevCar);
+                    lCl._renderedKey = clKey;
+                    lCl._dirty = true;
+                }
                 this._setVisible('corner_left', true);
                 this._upload('corner_left');
             } else {
@@ -1872,7 +1962,13 @@ class OverlayRenderer {
             });
             const lCr = this._ensureOrLocal('corner_right', Object.assign({ target: 'panel', visible: cornerRightMode !== 'off', z: 12 }, crRect));
             if (cornerRightMode !== 'off') {
-                this._paintCornerRight(lCr.cv, t, units, cornerRightMode);
+                const crMetric = formatCornerRightMetric(t, units, cornerRightMode);
+                const crKey = [getLanguage(), cornerRightMode, crMetric.tag, crMetric.valText, crMetric.col].join('|');
+                if (crKey !== lCr._renderedKey || (this.cr && !lCr.prevBuf)) {
+                    this._paintCornerRight(lCr.cv, t, units, cornerRightMode);
+                    lCr._renderedKey = crKey;
+                    lCr._dirty = true;
+                }
                 this._setVisible('corner_right', true);
                 this._upload('corner_right');
             } else {
@@ -1885,7 +1981,12 @@ class OverlayRenderer {
                     minX: 1788, maxX: 1804, minY: 446, maxY: 458,
                 });
                 const lHg = this._ensureOrLocal('hv_soc_gauge', Object.assign({ target: 'panel', visible: true, z: 15 }, hgRect));
-                this._paintHvSocGauge(lHg.cv, t.soc);
+                const hgKey = (typeof t.soc === 'number' && isFinite(t.soc)) ? String(Math.round(t.soc)) : '--';
+                if (hgKey !== lHg._renderedKey || (this.cr && !lHg.prevBuf)) {
+                    this._paintHvSocGauge(lHg.cv, t.soc);
+                    lHg._renderedKey = hgKey;
+                    lHg._dirty = true;
+                }
                 this._setVisible('hv_soc_gauge', true);
                 this._upload('hv_soc_gauge');
             } else {
@@ -1914,8 +2015,10 @@ class OverlayRenderer {
                         units.tempUnit,
                     ].join('|');
                     if (rwKey !== this.lastRightWidgetKey || !lRw.prevBuf) {
+                        lRw.cv._mediaStaticSig = '';
                         this._paintRightCharging(lRw.cv, chg, t, units);
                         this.lastRightWidgetKey = rwKey;
+                        lRw._dirty = true;
                     }
                 } else if (rightWidgetPage === 'media') {
                     const remKey = media && typeof media.remainSec === 'number' ? Math.ceil(media.remainSec) : -1;
@@ -1930,8 +2033,10 @@ class OverlayRenderer {
                             titleInfo ? titleInfo.page : 0, remKey, totKey].join('|')
                         : 'none');
                     if (rwKey !== this.lastRightWidgetKey || !lRw.prevBuf) {
-                        this._paintRightMedia(lRw.cv, media, titleInfo, rwRect.x, rwRect.y, showMediaBackdrop);
+                        const subDirty = this._paintRightMedia(lRw.cv, media, titleInfo, rwRect.x, rwRect.y, showMediaBackdrop);
                         this.lastRightWidgetKey = rwKey;
+                        lRw._dirty = true;
+                        lRw._dirtyRect = lRw.prevBuf ? subDirty : null;
                     }
                     this._lastMediaCtx = { rwRect, showMediaBackdrop, page: rightWidgetPage, panelAllowed: true };
                 } else if (rightWidgetPage === 'tpms') {
@@ -1951,8 +2056,10 @@ class OverlayRenderer {
                         typeof t.soc12 === 'number' ? Math.round(t.soc12) : -1,
                     ].join('|');
                     if (rwKey !== this.lastRightWidgetKey || !lRw.prevBuf) {
+                        lRw.cv._mediaStaticSig = '';
                         this._paintRightTpmsAlerts(lRw.cv, t, rawAlert, units);
                         this.lastRightWidgetKey = rwKey;
+                        lRw._dirty = true;
                     }
                 } else {
                     const tripAvgL100 = (typeof t.bcFuelLPer100km === 'number' && isFinite(t.bcFuelLPer100km) && t.bcFuelLPer100km > 0)
@@ -1970,8 +2077,10 @@ class OverlayRenderer {
                         hero.value, hero.unit,
                     ].join('|');
                     if (rwKey !== this.lastRightWidgetKey || !lRw.prevBuf) {
+                        lRw.cv._mediaStaticSig = '';
                         this._paintRightTrip(lRw.cv, t, hero, profile, units, eff);
                         this.lastRightWidgetKey = rwKey;
+                        lRw._dirty = true;
                     }
                 }
                 this._setVisible('right_widget', true);
@@ -1997,6 +2106,7 @@ class OverlayRenderer {
             if (rk !== this.lastHudRoadKey || !lHudRoad.prevBuf) {
                 drawHudRoadBanner(lHudRoad.cv, hn.show);
                 this.lastHudRoadKey = rk;
+                lHudRoad._dirty = true;
             }
             this._setVisible('hud_road', true);
             this._upload('hud_road');
@@ -2010,19 +2120,42 @@ class OverlayRenderer {
             const lHud = this._ensureOrLocal('hud_main', {
                 target: 'hud', klass: 'overlay', x: hudX, y: hudTopY, w: HUD_BASE.w, h: HUD_BASE.h, visible: true, z: 12,
             });
-            this._paintHud(
-                lHud.cv,
-                [hudLine1, hudLine2, hudLine3],
-                hero, heroCol, heroUnitCol, subText, subCol, subBolt,
+            const hudHwFull = (hudLine1 === 'headway' || hudLine2 === 'headway' || hudLine3 === 'headway')
+                ? formatLeadHeadwayParts(t.leadVehicle, units, 'full') : null;
+            const hmKey = [
+                getLanguage(), hudLine1, hudLine2, hudLine3,
+                hero.value, hero.unit, hero.bolt ? 1 : 0, heroCol, heroUnitCol,
+                subText, subCol, subBolt ? 1 : 0,
                 gearDisplay !== 'off' ? dGearText : '',
-                t, profile, units, fg, brakeLit, brakeHold, activeAlert,
-                showHudRoad, showHudHeadway, iceChargeKw
-            );
+                typeof t.soc === 'number' && isFinite(t.soc) ? Math.round(t.soc) : -1,
+                typeof t.soc12 === 'number' && isFinite(t.soc12) ? Math.round(t.soc12) : -1,
+                formatTemp(t.oilTempC, units).text, formatTemp(t.coolantTempC, units).text,
+                profile.isCold ? 1 : 0,
+                brakeLit, brakeHold ? 1 : 0, brakeLit > 0 ? fg.toFixed(2) : '0',
+                (typeof t.brakeBar === 'number' && isFinite(t.brakeBar) && t.brakeBar >= 1.5) ? Math.round(t.brakeBar) : -1,
+                activeAlert ? [activeAlert.severity, activeAlert.hudText || activeAlert.label].join(':') : '',
+                showHudRoad ? 1 : 0, showHudHeadway ? 1 : 0,
+                (typeof iceChargeKw === 'number' && isFinite(iceChargeKw) && iceChargeKw > 0) ? iceChargeKw.toFixed(1) : '0',
+                hudHwFull ? [hudHwFull.primaryStr, hudHwFull.secDistStr || '', hudHwFull.deltaStr || '', hudHwFull.primaryCol].join(':') : '',
+            ].join('|');
+            if (hmKey !== lHud._renderedKey || (this.cr && !lHud.prevBuf)) {
+                this._paintHud(
+                    lHud.cv,
+                    [hudLine1, hudLine2, hudLine3],
+                    hero, heroCol, heroUnitCol, subText, subCol, subBolt,
+                    gearDisplay !== 'off' ? dGearText : '',
+                    t, profile, units, fg, brakeLit, brakeHold, activeAlert,
+                    showHudRoad, showHudHeadway, iceChargeKw
+                );
+                lHud._renderedKey = hmKey;
+                lHud._dirty = true;
+            }
             this._setVisible('hud_main', true);
             this._upload('hud_main');
         } else {
             if (this.layers.hud_main && this.layers.hud_main.cv) {
                 this.layers.hud_main.cv.clear(COL.clear);
+                this.layers.hud_main._renderedKey = '';
             }
             this._setVisible('hud_main', false);
         }
@@ -2035,7 +2168,13 @@ class OverlayRenderer {
             const lHudHw = this._ensureOrLocal('hud_headway', {
                 target: 'hud', klass: 'overlay', x: hwX, y: hwY, w: HUD_HEADWAY_BASE.w, h: HUD_HEADWAY_BASE.h, visible: true, z: 13,
             });
-            this._paintHudHeadway(lHudHw.cv, t.leadVehicle, units, hudHeadwayMode);
+            const hwP = formatLeadHeadwayParts(t.leadVehicle, units, hudHeadwayMode);
+            const hwKey = hwP ? [hwP.primaryStr, hwP.primaryCol, hwP.secDistStr || '', hwP.deltaStr || '', hwP.deltaCol || ''].join('|') : 'none';
+            if (hwKey !== lHudHw._renderedKey || (this.cr && !lHudHw.prevBuf)) {
+                this._paintHudHeadway(lHudHw.cv, t.leadVehicle, units, hudHeadwayMode);
+                lHudHw._renderedKey = hwKey;
+                lHudHw._dirty = true;
+            }
             this._setVisible('hud_headway', true);
             this._upload('hud_headway');
         } else {
@@ -2054,6 +2193,7 @@ class OverlayRenderer {
             if (nk !== this.lastHudNavKey || !lHudNav.prevBuf) {
                 drawHudNav(lHudNav.cv, hn.show, { hideRoad: showHudRoad });
                 this.lastHudNavKey = nk;
+                lHudNav._dirty = true;
             }
             this._setVisible('hud_nav', true);
             this._upload('hud_nav');
@@ -2076,6 +2216,7 @@ class OverlayRenderer {
                     visible: true, z: 20,
                 });
                 this._paintBelowSpeed(lMapSpd.cv, hero, heroCol, heroUnitCol, subText, subCol, subBolt, bsGearStr, gearDisplay === 'below_speed', 84, showBsLine1, showBsLine2);
+                lMapSpd._dirty = true;
                 this._setVisible('map_speed', true);
                 this._upload('map_speed');
             } else {
@@ -2095,6 +2236,7 @@ class OverlayRenderer {
             });
             if (cornerLeftMode !== 'off') {
                 this._paintMapLeft(lMapLeft.cv, t, units, cornerLeftMode, Number(s.coldOilC) || 75);
+                lMapLeft._dirty = true;
                 this._setVisible('map_left', true);
                 this._upload('map_left');
             } else {
@@ -2121,6 +2263,7 @@ class OverlayRenderer {
                     showBrakeRail, brakeMode === 'bar_num' && (brakeLit === 0 || !brakeHold),
                     fg, brakeLit, Boolean(t.absActive), alertMap, iceChargeKw
                 );
+                lMapRight._dirty = true;
                 this._setVisible('map_right', true);
                 this._upload('map_right');
             } else {
@@ -2141,6 +2284,8 @@ class OverlayRenderer {
                 rect: { x: opts.x, y: opts.y, w: opts.w, h: opts.h },
                 cv: new Canvas(opts.w, opts.h),
                 prevBuf: null,
+                _dirty: true,
+                _dirtyRect: null,
                 visible: opts.visible !== false,
             };
         } else {
@@ -2372,7 +2517,6 @@ class OverlayRenderer {
      *   - Compact right-aligned remaining/PAUSED time (22px) above a '/' forward-slash cyan progress bar (356x12)
      */
     _paintRightMedia(cv, media, titleInfoPre, ox, oy, showBackdropOpt) {
-        cv.clear(COL.clear);
         const showBackdrop = showBackdropOpt !== false;
         const drawMediaTxt = drawTextBoldShadow;
         const coverSide = COVER_SIDE; // 176
@@ -2382,63 +2526,102 @@ class OverlayRenderer {
 
         const hasMedia = Boolean(media && media.active && media.title);
         const cover = hasMedia ? media.cover : null;
+        const tInfo = hasMedia ? (titleInfoPre || paginateTitle(cv, media.title, 392, [38, 35, 32], 32, 0)) : null;
+        const subRaw = hasMedia ? (media.artist || media.source || '') : '';
+        const coverRef = (cover && cover.d && cover.w === coverSide && cover.h === coverSide) ? cover.d : null;
+        const staticSig = [
+            getLanguage(), typeof ox === 'number' ? ox : 1244, typeof oy === 'number' ? oy : 88,
+            cv.w, cv.h, showBackdrop ? 1 : 0, hasMedia ? 1 : 0,
+            hasMedia ? (media.title || '') : '', subRaw,
+            hasMedia && media.coverRev !== undefined && media.coverRev !== null ? String(media.coverRev) : '',
+            cover && cover.id !== undefined && cover.id !== null ? String(cover.id) : '',
+            tInfo ? tInfo.page : 0, tInfo ? tInfo.text : '',
+        ].join('|');
 
-        if (cover && cover.d && cover.w === coverSide && cover.h === coverSide) {
-            if (showBackdrop) {
-                const coverId = (cover.id !== undefined && cover.id !== null) ? String(cover.id) : '';
-                const coverRevKey = (media.coverRev !== undefined && media.coverRev !== null) ? String(media.coverRev) : '';
-                const coverSig = coverId + '|' + coverRevKey + '|' + coverSide + '|' +
-                    cv.w + 'x' + cv.h + '|' + (typeof ox === 'number' ? ox : 1244) + ',' +
-                    (typeof oy === 'number' ? oy : 88) + ',' + fgCx;
-                let bgBuf = null;
-                if (this._backdropCache && this._backdropCache.sig === coverSig &&
-                    this._backdropCache.coverRef === cover.d &&
-                    this._backdropCache.buf && this._backdropCache.buf.length === cv.d.length) {
-                    bgBuf = this._backdropCache.buf;
-                } else {
-                    bgBuf = buildStockBackdrop(cover, cv.w, cv.h, {
-                        ox: typeof ox === 'number' ? ox : 1244,
-                        oy: typeof oy === 'number' ? oy : 88,
-                        vx: fgCx,
-                        vy: 274,
-                    });
+        let subDirtyRect = null;
+        const canReuseStatic = Boolean(
+            hasMedia &&
+            this._mediaStaticCache &&
+            this._mediaStaticCache.sig === staticSig &&
+            this._mediaStaticCache.coverRef === coverRef &&
+            this._mediaStaticCache.buf &&
+            this._mediaStaticCache.buf.length === cv.d.length
+        );
+
+        if (canReuseStatic) {
+            // Fast 1Hz progress-bar tick: restore only the bottom progress strip (y=396..460) when canvas already holds staticSig!
+            const stripY0 = 396;
+            const stripY1 = Math.min(cv.h, 460);
+            if (cv._mediaStaticSig === staticSig) {
+                const startByte = stripY0 * cv.w * 4;
+                const endByte = stripY1 * cv.w * 4;
+                this._mediaStaticCache.buf.copy(cv.d, startByte, startByte, endByte);
+                subDirtyRect = { x: 24, y: stripY0, w: Math.min(cv.w - 24, 396), h: stripY1 - stripY0 };
+            } else {
+                this._mediaStaticCache.buf.copy(cv.d);
+                cv._mediaStaticSig = staticSig;
+            }
+        } else {
+            cv.clear(COL.clear);
+            if (coverRef) {
+                if (showBackdrop) {
+                    const coverId = (cover.id !== undefined && cover.id !== null) ? String(cover.id) : '';
+                    const coverRevKey = (media.coverRev !== undefined && media.coverRev !== null) ? String(media.coverRev) : '';
+                    const coverSig = coverId + '|' + coverRevKey + '|' + coverSide + '|' +
+                        cv.w + 'x' + cv.h + '|' + (typeof ox === 'number' ? ox : 1244) + ',' +
+                        (typeof oy === 'number' ? oy : 88) + ',' + fgCx;
+                    let bgBuf = null;
+                    if (this._backdropCache && this._backdropCache.sig === coverSig &&
+                        this._backdropCache.coverRef === cover.d &&
+                        this._backdropCache.buf && this._backdropCache.buf.length === cv.d.length) {
+                        bgBuf = this._backdropCache.buf;
+                    } else {
+                        bgBuf = buildStockBackdrop(cover, cv.w, cv.h, {
+                            ox: typeof ox === 'number' ? ox : 1244,
+                            oy: typeof oy === 'number' ? oy : 88,
+                            vx: fgCx,
+                            vy: 274,
+                        });
+                        if (bgBuf && bgBuf.length === cv.d.length) {
+                            this._backdropCache = { sig: coverSig, coverRef: cover.d, buf: bgBuf };
+                        }
+                    }
                     if (bgBuf && bgBuf.length === cv.d.length) {
-                        this._backdropCache = { sig: coverSig, coverRef: cover.d, buf: bgBuf };
+                        bgBuf.copy(cv.d);
                     }
                 }
-                if (bgBuf && bgBuf.length === cv.d.length) {
-                    bgBuf.copy(cv.d);
+                blitCoverArt(cv, coverX, coverY, cover, 4);
+            } else {
+                if (showBackdrop) {
+                    paintRadialGlow(cv, fgCx, coverY + Math.round(coverSide / 2), 138, [56, 178, 246], hasMedia ? 38 : 24);
                 }
+                cv.roundRect(coverX, coverY, coverSide, coverSide, 4, COL.tileBg);
+                cv.strokeRoundRect(coverX, coverY, coverSide, coverSide, 4, 2, COL.tileRim);
+                cv.roundRect(fgCx - 29, coverY + 98, 26, 22, 11, COL.icyBlue);
+                cv.roundRect(fgCx + 7, coverY + 90, 26, 22, 11, COL.icyBlue);
+                cv.fillRect(fgCx - 8, coverY + 52, 5, 56, COL.icyBlue);
+                cv.fillRect(fgCx + 28, coverY + 46, 5, 54, COL.icyBlue);
+                cv.fillRect(fgCx - 8, coverY + 46, 41, 8, COL.icyBlue);
             }
-            blitCoverArt(cv, coverX, coverY, cover, 4);
-        } else {
-            if (showBackdrop) {
-                paintRadialGlow(cv, fgCx, coverY + Math.round(coverSide / 2), 138, [56, 178, 246], hasMedia ? 38 : 24);
+
+            if (!hasMedia) {
+                drawMediaTxt(cv, tr('No Media Playing'), fgCx, 338, 30, COL.mediaSub, { font: 'bold', align: 'center' });
+                drawMediaTxt(cv, tr('Press BC for Trip Info'), fgCx, 376, 21, COL.tagGray, { font: 'label', align: 'center' });
+                cv._mediaStaticSig = '';
+                return null;
             }
-            cv.roundRect(coverX, coverY, coverSide, coverSide, 4, COL.tileBg);
-            cv.strokeRoundRect(coverX, coverY, coverSide, coverSide, 4, 2, COL.tileRim);
-            cv.roundRect(fgCx - 29, coverY + 98, 26, 22, 11, COL.icyBlue);
-            cv.roundRect(fgCx + 7, coverY + 90, 26, 22, 11, COL.icyBlue);
-            cv.fillRect(fgCx - 8, coverY + 52, 5, 56, COL.icyBlue);
-            cv.fillRect(fgCx + 28, coverY + 46, 5, 54, COL.icyBlue);
-            cv.fillRect(fgCx - 8, coverY + 46, 41, 8, COL.icyBlue);
-        }
 
-        if (!hasMedia) {
-            drawMediaTxt(cv, tr('No Media Playing'), fgCx, 338, 30, COL.mediaSub, { font: 'bold', align: 'center' });
-            drawMediaTxt(cv, tr('Press BC for Trip Info'), fgCx, 376, 21, COL.tagGray, { font: 'label', align: 'center' });
-            return;
-        }
+            if (tInfo && tInfo.text) {
+                drawMediaTxt(cv, tInfo.text, fgCx, 338, tInfo.size, COL.white, { font: 'bold', align: 'center' });
+            }
 
-        const tInfo = titleInfoPre || paginateTitle(cv, media.title, 392, [38, 35, 32], 32, 0);
-        if (tInfo && tInfo.text) {
-            drawMediaTxt(cv, tInfo.text, fgCx, 338, tInfo.size, COL.white, { font: 'bold', align: 'center' });
-        }
+            if (subRaw) {
+                const aFit = fitTextLine(cv, subRaw, 388, [31, 28, 25], 'label');
+                drawMediaTxt(cv, aFit.text, fgCx, 382, aFit.size, '#dde3ec', { font: 'label', align: 'center' });
+            }
 
-        const subRaw = media.artist || media.source || '';
-        if (subRaw) {
-            const aFit = fitTextLine(cv, subRaw, 388, [31, 28, 25], 'label');
-            drawMediaTxt(cv, aFit.text, fgCx, 382, aFit.size, '#dde3ec', { font: 'label', align: 'center' });
+            this._mediaStaticCache = { sig: staticSig, coverRef, buf: Buffer.from(cv.d) };
+            cv._mediaStaticSig = staticSig;
         }
 
         const barW = 356;
@@ -2460,6 +2643,7 @@ class OverlayRenderer {
             const liveTag = media.playing === false ? tr('PAUSED') : (media.source || tr('LIVE AUDIO'));
             drawMediaTxt(cv, liveTag, barX1, 428, 20, media.playing === false ? COL.amber : COL.mediaTime, { font: 'label', align: 'right' });
         }
+        return subDirtyRect;
     }
 
     renderMediaFast(mediaSnap, settingsObj, nowMs) {
@@ -2485,8 +2669,10 @@ class OverlayRenderer {
                 titleInfo ? titleInfo.page : 0, remKey, totKey].join('|')
             : 'none');
         if (rwKey === this.lastRightWidgetKey && (!this.cr || lRw.prevBuf)) return false;
-        this._paintRightMedia(lRw.cv, media, titleInfo, ctx.rwRect.x, ctx.rwRect.y, showMediaBackdrop);
+        const subDirty = this._paintRightMedia(lRw.cv, media, titleInfo, ctx.rwRect.x, ctx.rwRect.y, showMediaBackdrop);
         this.lastRightWidgetKey = rwKey;
+        lRw._dirty = true;
+        lRw._dirtyRect = lRw.prevBuf ? subDirty : null;
         this._upload('right_widget');
         return true;
     }
@@ -3268,6 +3454,7 @@ class OverlayRenderer {
             spdFmt.value, spdFmt.unit, ctx.effFontSz, ctx.speedFontStyle,
             ctx.showUnit ? 1 : 0, ctx.speedPlate, lSpd.rect.w, lSpd.rect.h,
         ].join('|');
+        lSpd._dirty = true;
         this._upload('speed');
         return true;
     }

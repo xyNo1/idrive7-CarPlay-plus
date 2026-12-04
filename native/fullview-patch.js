@@ -18,8 +18,8 @@ const UPSTREAM_PINS = {
   idriveAppsCommit: '9da968c8644ef4f6bcce174b0836f9f24d8db7fb',
   mguStoreRepo: 'robertnisipeanu/mgu-store',
   mguStoreCommit: '37702a880f1ed5fd346f4c944127fb276920be9c',
-  clusterRenderVersion: '2.9.15',
-  wazeOnClusterVersion: '2.9.6',
+  clusterRenderVersion: '2.9.16',
+  wazeOnClusterVersion: '2.9.7',
   robertnWazeAppVersion: '0.6.17',
   mguRenderVersion: '0.6.26'
 };
@@ -94,7 +94,9 @@ const MASK_VIDEO_SHADERS_CPP = [
   '        float ax = abs(wx - 960.0);',
   '        float fPx = clamp(u_mask.y, 0.0, 160.0);',
   '        if (u_mask.x < 1.5) {',
-  '            if (ax < 420.0 - fPx && wy > 130.0 + fPx && wy < 560.0 - fPx) {',
+  '            float fEdge = fPx < 0.5 ? 2.0 : clamp(fPx * 1.15, 28.0, 180.0);',
+  '            float fSide = fEdge * 1.2;',
+  '            if ((ax < 560.0 - fSide && wy > 116.0 + fEdge && wy < 606.0 - fEdge) || (ax < 710.0 - fSide && wy > 210.0 + fEdge && wy < 510.0 - fEdge)) {',
   '                ma = 1.0;',
   '            } else {',
   '                float halfW;',
@@ -119,7 +121,6 @@ const MASK_VIDEO_SHADERS_CPP = [
   '                float sdBot = wy - botY;',
   '                float sd = -smin_m(-sdSide, -sdTop, 20.0);',
   '                sd = -smin_m(-sd, -sdBot, 22.0);',
-  '                float fEdge = fPx < 0.5 ? 2.0 : clamp(fPx * 1.15, 28.0, 180.0);',
   '                float ma0 = 1.0 - smoothstep(-fEdge, 0.0, sd);',
   '                ma = fPx < 0.5 ? ma0 : (ma0 * (0.40 + 0.60 * ma0));',
   '            }',
@@ -181,7 +182,9 @@ const MASK_VIDEO_SHADERS_CPP = [
   '        float ax = abs(wx - 960.0);',
   '        float fPx = clamp(u_mask.y, 0.0, 160.0);',
   '        if (u_mask.x < 1.5) {',
-  '            if (ax < 420.0 - fPx && wy > 130.0 + fPx && wy < 560.0 - fPx) {',
+  '            float fEdge = fPx < 0.5 ? 2.0 : clamp(fPx * 1.15, 28.0, 180.0);',
+  '            float fSide = fEdge * 1.2;',
+  '            if ((ax < 560.0 - fSide && wy > 116.0 + fEdge && wy < 606.0 - fEdge) || (ax < 710.0 - fSide && wy > 210.0 + fEdge && wy < 510.0 - fEdge)) {',
   '                ma = 1.0;',
   '            } else {',
   '                float halfW;',
@@ -206,7 +209,6 @@ const MASK_VIDEO_SHADERS_CPP = [
   '                float sdBot = wy - botY;',
   '                float sd = -smin_m(-sdSide, -sdTop, 20.0);',
   '                sd = -smin_m(-sd, -sdBot, 22.0);',
-  '                float fEdge = fPx < 0.5 ? 2.0 : clamp(fPx * 1.15, 28.0, 180.0);',
   '                float ma0 = 1.0 - smoothstep(-fEdge, 0.0, sd);',
   '                ma = fPx < 0.5 ? ma0 : (ma0 * (0.40 + 0.60 * ma0));',
   '            }',
@@ -746,7 +748,7 @@ function patchIdriveApps(rootDir) {
   wocConf = setIniLine(wocConf, 'tex_size', '1224x540');
   wocConf = setIniLine(wocConf, 'idle_ms', '600000');
   wocConf = setIniLine(wocConf, 'stall_ms', '60000');
-  if (/^dirty_threshold\s*=/m.test(wocConf)) wocConf = setIniLine(wocConf, 'dirty_threshold', '12');
+  if (/^dirty_threshold\s*=/m.test(wocConf)) wocConf = setIniLine(wocConf, 'dirty_threshold', '8');
   if (/^freeze_ms\s*=/m.test(wocConf)) wocConf = setIniLine(wocConf, 'freeze_ms', '20000');
   fs.writeFileSync(wocConfPath, wocConf, 'utf8');
 

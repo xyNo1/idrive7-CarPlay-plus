@@ -2593,7 +2593,9 @@ class SignalHub {
         // Cooperatively signal eDrive (/tmp/mgu-edrive-wanted.json) so if eDrive is installed & running,
         // it shares live HV kW & SoC into /dev/shm/cluster-info instead of both apps competing over UDS.
         const enabled = !this.ctx.settings || this.ctx.settings.get('enabled') !== false;
-        if (enabled && !this.live.carLocked && !this.opts.noDiag && now - this._lastWantedWrite >= 1500) {
+        const confirmedIceOnly = !this.uds.smeAnswered && (this.live.rpm || 0) >= 350 &&
+            this.uds.stats && this.uds.stats.missed >= 4 && this._demand && this._demand.hvUds === false;
+        if (enabled && !confirmedIceOnly && !this.live.carLocked && !this.opts.noDiag && now - this._lastWantedWrite >= 1500) {
             this._lastWantedWrite = now;
             try {
                 fs.writeFileSync(this.edriveWantedPath, JSON.stringify({ t: now, power: true, soc: true }));
@@ -2620,7 +2622,7 @@ class SignalHub {
             } catch (e) { /* half-written json */ }
         }
         // Also accept official eDrive's /tmp/mgu-edrive.json when fresh so both apps never double-poll SME
-        if (this.edriveSharedPath && (kw === undefined || soc === undefined)) {
+        if (!confirmedIceOnly && this.edriveSharedPath && (kw === undefined || soc === undefined)) {
             try {
                 const ed = JSON.parse(fs.readFileSync(this.edriveSharedPath, 'utf8'));
                 if (ed && typeof ed.t === 'number' && now - ed.t < IPC_STALE_MS) {
