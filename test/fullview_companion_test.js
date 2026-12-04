@@ -344,7 +344,7 @@ function testFullviewUpstreamPatcherAndExtraCatalog() {
   assert.ok(fs.readFileSync(path.join(crDir, 'src', 'video_layer.h'), 'utf8').includes('masked_quads_'));
   const vlCppOut = fs.readFileSync(path.join(crDir, 'src', 'video_layer.cpp'), 'utf8');
   assert.ok(vlCppOut.includes('if (ma <= 0.002) discard;'));
-  assert.ok(vlCppOut.includes('ax < 420.0 - fPx') && vlCppOut.includes('834.0 - 208.0 * u * u / den') && vlCppOut.includes('topY = 68.0 + 46.0 * tTop * tTop') && vlCppOut.includes('botY = 630.0 - 28.0 * tBot * tBot') && vlCppOut.includes('fEdge'));
+  assert.ok(vlCppOut.includes('ax < 420.0 - fPx') && vlCppOut.includes('834.0 - 208.0 * u * u / den') && vlCppOut.includes('topY = 50.0 + 64.0 * tTop * tTop') && vlCppOut.includes('botY = 634.0 - 12.0 * tBot * tBot') && vlCppOut.includes('fEdge'));
   assert.ok(vlCppOut.includes('halfW = 560.0 - 220.0 * aDy') && vlCppOut.includes('sqrt(dy * dy + 0.025)') && !vlCppOut.includes('leftX = 612.0') && vlCppOut.includes('112.0 - wy') && vlCppOut.includes('wy - 608.0'));
   assert.ok(vlCppOut.includes('VideoLayer::set_mask()'));
   const mfOut = fs.readFileSync(path.join(wocDir, 'src', 'map_feed.cpp'), 'utf8');
