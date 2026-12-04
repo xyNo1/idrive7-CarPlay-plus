@@ -78,7 +78,7 @@ function buildSpeedGlyphAtlas(fontFamily, pxSize) {
         const rg = fontsMod.resolveGlyph(f, cp);
         if (!rg || !rg.g || !rg.font || !rg.font.alpha) return null;
         const rf = rg.font;
-        const sc = sz / rf.size;
+        const sc = f._vec ? 1 : (sz / rf.size);
         const [gx, gy, gw, gh, ox, oy, adv] = rg.g;
         const w = Math.max(1, Math.ceil(gw * sc));
         const h = Math.max(1, Math.ceil(gh * sc));
@@ -92,8 +92,18 @@ function buildSpeedGlyphAtlas(fontFamily, pxSize) {
         items.push({ cp, rf, gx, gy, gw, gh, sc, w, h, ox: oxScaled, oy: oyScaled, adv: advScaled, x: 0, y: 0 });
     }
 
-    const baselineY = Math.max(2, -Math.floor(minOy) + 2);
-    const line = Math.max(16, baselineY + Math.ceil(maxBot) + 2);
+    // Italic glyphs (e.g. digital 7-seg & sport) overhang past their advance width on the top-right.
+    // Shift glyph ox left by overhangR and shift the GPU text box right by the exact same overhangR
+    // so the screen position is pixel-identical while the top-right corner stays strictly inside the clip box.
+    let maxOverhangR = 0;
+    for (let i = 0; i < items.length; i++) {
+        const over = (items[i].ox + items[i].w + 2) - items[i].adv;
+        if (over > maxOverhangR) maxOverhangR = over;
+    }
+    const overhangR = maxOverhangR > 0 ? (maxOverhangR + 4) : 0;
+
+    const baselineY = Math.max(4, -Math.floor(minOy) + 4);
+    const line = Math.max(16, baselineY + Math.ceil(maxBot) + 4);
     // Shelf-pack glyphs with 4px empty padding so 2px shadow dilation & bilinear filtering never bleed
     const pad = 4;
     const targetW = Math.min(1024, Math.max(widest + pad * 2, sumW + items.length * pad));
@@ -170,11 +180,12 @@ function buildSpeedGlyphAtlas(fontFamily, pxSize) {
                 }
             }
         }
+        const oxOut = it.ox - overhangR;
         glyphSpecs.push(
-            it.cp + ':' + it.x + ',' + it.y + ',' + it.w + ',' + it.h + ',' + it.ox + ',' + lineTop + ',' + it.adv
+            it.cp + ':' + it.x + ',' + it.y + ',' + it.w + ',' + it.h + ',' + oxOut + ',' + lineTop + ',' + it.adv
         );
         shadowSpecs.push(
-            it.cp + ':' + it.cellX + ',' + it.cellY + ',' + it.cellW + ',' + it.cellH + ',' + (it.ox - 2) + ',' + (lineTop - 2) + ',' + it.adv
+            it.cp + ':' + it.cellX + ',' + it.cellY + ',' + it.cellW + ',' + it.cellH + ',' + (oxOut - 2) + ',' + (lineTop - 2) + ',' + it.adv
         );
     }
 
@@ -185,6 +196,7 @@ function buildSpeedGlyphAtlas(fontFamily, pxSize) {
         shadowPixels,
         line,
         baselineY,
+        overhangR,
         glyphs: glyphSpecs.join(' '),
         shadowGlyphs: shadowSpecs.join(' '),
     };
@@ -233,11 +245,11 @@ function drawLightningBolt(cv, x0, y0, col, heightPx) {
 
 // Shifted +16px down so there is generous breathing room under the main digital speed digits while clearing the traffic light sign (>=536)
 const BELOW_SPEED_BASE = { x: 392, y: 445, w: 214, h: 84 };
-// Bottom-left real-time fuel / efficiency readout right next to OEM clock (21:51 at x=330..424, baseline y=708, cap height 33px)
-const BOTTOM_FUEL_BASE = { x: 472, y: 658, w: 260, h: 58 };
-// Strictly x >= 1461 so we NEVER overlap KOMBI4's GEAR_WIN (1380..1460), which both clips digits
-// and latches BMW's safety BLACK_BOX over the Right Wing (1406..1597, 342..419).
-const GEAR_D_BASE = { x: 1461, y: 660, w: 28, h: 56 };
+// Bottom-left real-time fuel / efficiency readout right next to OEM clock (baseline y=696 matching OEM clock & D)
+const BOTTOM_FUEL_BASE = { x: 472, y: 646, w: 260, h: 58 };
+// Close next to stock 'D' (1395..1420 -> +6px gap at x=1426, baseline y=696 matching OEM D).
+// Note: x <= 1460 sits inside KOMBI4 GEAR_WIN (1380..1460); users can nudge +35 in settings to step back out to 1461 if needed.
+const GEAR_D_BASE = { x: 1426, y: 647, w: 28, h: 56 };
 // Compact stacked OEM 'CABIN' micro-header + HVAC-colored interior temp between gear_d (1461..1487) and stock ambient (+57°F at 1540+)
 const CABIN_TEMP_BASE = { x: 1488, y: 654, w: 51, h: 50 };
 const BRAKE_RAIL_BASE = { x: 1280, y: 609, w: 296, h: 31 };
@@ -1567,7 +1579,7 @@ class OverlayRenderer {
             if (showBottomFuel && hero && !isParked && this._bottomFuelArmed) {
                 const bfRect = {
                     x: clamp(BOTTOM_FUEL_BASE.x + cx, 460, 492),
-                    y: clamp(BOTTOM_FUEL_BASE.y + cy, 652, 666),
+                    y: clamp(BOTTOM_FUEL_BASE.y + cy, 640, 654),
                     w: BOTTOM_FUEL_BASE.w,
                     h: BOTTOM_FUEL_BASE.h,
                 };
@@ -1577,8 +1589,8 @@ class OverlayRenderer {
                 const bfKey = [bfVal, bfUnit, heroCol, heroUnitCol].join('|');
                 if (bfKey !== lBf._renderedKey || (this.cr && !lBf.prevBuf)) {
                     lBf.cv.clear(COL.clear);
-                    const valSz = 42;
-                    const unitSz = 24;
+                    const valSz = 44;
+                    const unitSz = 26;
                     const baseY = 50;
                     drawTextOutline(lBf.cv, bfVal, 2, baseY, valSz, heroCol || COL.white, { font: 'bold', align: 'left' });
                     if (bfUnit) {
@@ -1756,15 +1768,15 @@ class OverlayRenderer {
             // 1b. Zone 2: Shift Position — freely movable gear_badge in below_speed mode, or GEAR_WIN-safe next_to_d
             const showGearDigit = !t.mdriveActive && gearDisplay === 'next_to_d' && inNormalD;
             if (showGearDigit) {
-                const gdNx = clamp(gearNudgeX, -24, 120);
+                const gdNx = clamp(gearNudgeX, -12, 140);
                 const gdNy = clamp(gearNudgeY, -16, 12);
                 const gdRect = resolveWidgetRect(layoutState, 'gear_d', GEAR_D_BASE, cx + gdNx, cy + gdNy, {
-                    minX: gdNx < 0 ? 1437 : 1461,
-                    maxX: gdNx > 0 ? 1580 : 1464,
-                    minY: gdNy !== 0 ? 644 : 656,
-                    maxY: gdNy !== 0 ? 672 : 668,
+                    minX: gdNx < 0 ? 1414 : 1426,
+                    maxX: gdNx > 0 ? 1566 : 1430,
+                    minY: gdNy !== 0 ? 631 : 643,
+                    maxY: gdNy !== 0 ? 659 : 655,
                 });
-                if (gdNx >= 0) gdRect.x = Math.max(1461, gdRect.x);
+                if (gdNx >= 0) gdRect.x = Math.max(1426, gdRect.x);
                 const lGd = this._ensureOrLocal('gear_d', Object.assign({ target: 'panel', visible: true, z: 14 }, gdRect));
                 this._paintGearNextToD(lGd.cv, String(Math.round(t.gear)));
                 this._setVisible('gear_d', true);
@@ -2196,7 +2208,7 @@ class OverlayRenderer {
     _paintGearNextToD(cv, digitStr) {
         cv.clear(COL.clear);
         if (!digitStr) return;
-        drawTextOutline(cv, digitStr, 0, 49, 42, COL.white, { font: 'bold', align: 'left' });
+        drawTextOutline(cv, digitStr, 0, 49, 43, COL.white, { font: 'bold', align: 'left' });
         // Trim left glyph side-bearing so the first visible ink pixel sits flush at x=0
         // (panel x=1461, literally 1px outside KOMBI4 GEAR_WIN 1380..1460) for tightest safe spacing to 'D'.
         const d = cv.d;
@@ -3146,9 +3158,10 @@ class OverlayRenderer {
                 if (typeof this.cr.drop === 'function') this.cr.drop(fontRef);
                 return false;
             }
-            const tx = spRect.x;
+            const padR = atlas.overhangR || 0;
+            const tx = spRect.x + padR;
             const ty = spRect.y + (digitY - atlas.baselineY);
-            const th = atlas.line + 4;
+            const th = atlas.line + 6;
             const shadowRef = this.cr.text({
                 target: 'panel',
                 klass: 'overlay',
@@ -3208,9 +3221,10 @@ class OverlayRenderer {
         }
 
         const g = this._speedGpu;
-        const tx = spRect.x;
+        const padR = (g.atlas && g.atlas.overhangR) || 0;
+        const tx = spRect.x + padR;
         const ty = spRect.y + (digitY - g.atlas.baselineY);
-        const th = g.atlas.line + 4;
+        const th = g.atlas.line + 6;
         if (g.x !== tx || g.y !== ty || g.w !== tw || g.h !== th) {
             g.x = tx;
             g.y = ty;

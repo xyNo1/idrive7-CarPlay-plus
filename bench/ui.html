@@ -634,18 +634,18 @@ function getExactShaderMaskCanvas(rx, ry, rw, rh, maskMode, featherPx) {
         } else {
           const v = clamp((wy - 335.0) * (1.0 / 270.0), 0.0, 1.4);
           const den = 0.33 + 0.67 * v;
-          halfW = 834.0 - 146.0 * v * v / den;
-          dHalf = (-146.0 * v * (0.66 + 0.67 * v) / (den * den)) * (1.0 / 270.0);
+          halfW = 834.0 - 134.0 * v * v / den;
+          dHalf = (-134.0 * v * (0.66 + 0.67 * v) / (den * den)) * (1.0 / 270.0);
         }
         const sdSide = (ax - halfW) / Math.sqrt(1.0 + dHalf * dHalf);
-        const tTop = Math.max(0.0, (ax - 240.0) * (1.0 / 380.0));
-        const topY = 68.0 + 46.0 * tTop * tTop;
+        const tTop = clamp(ax * (1.0 / 620.0), 0.0, 1.0);
+        const topY = 50.0 + 64.0 * tTop * tTop;
         const sdTop = topY - wy;
-        const tBot = clamp(ax * (1.0 / 620.0), 0.0, 1.0);
-        const botY = 630.0 - 28.0 * tBot * tBot;
+        const tBot = clamp(ax * (1.0 / 680.0), 0.0, 1.0);
+        const botY = 634.0 - 12.0 * tBot * tBot;
         const sdBot = wy - botY;
         let sd = -smin_m(-sdSide, -sdTop, 20.0);
-        sd = -smin_m(-sd, -sdBot, 48.0);
+        sd = -smin_m(-sd, -sdBot, 22.0);
         const ma0 = 1.0 - smoothstep(-fEdge, 0.0, sd);
         ma = fPx < 0.5 ? ma0 : (ma0 * (0.40 + 0.60 * ma0));
       } else {

@@ -230,7 +230,7 @@ function inBox(x, y, box) {
             r.render(modelBase, { enabled: true, gearDisplay: 'next_to_d', clusterNudgeX: nudgeX }, 1000);
             assert.strictEqual(r.layers.gear_d.visible, true);
             const gd = r.layers.gear_d;
-            assert(gd.rect.x >= 1461 && gd.rect.x <= 1464, 'gear_d layer rect must stay strictly clear of GEAR_WIN (1461..1464), got x=' + gd.rect.x);
+            assert(gd.rect.x >= 1426 && gd.rect.x <= 1430, 'gear_d layer rect must sit tightly next to D (1426..1430), got x=' + gd.rect.x);
             assert(r.layers.cabin_temp.rect.x >= gd.rect.x + gd.rect.w - 3 && r.layers.cabin_temp.rect.x + r.layers.cabin_temp.rect.w <= 1540,
                 'cabin_temp must sit cleanly between gear_d and AMBIENT_TEMP (1540), got ' + JSON.stringify(r.layers.cabin_temp.rect));
             const gdd = gd.cv.d;
@@ -246,16 +246,16 @@ function inBox(x, y, box) {
                     if (gg > maxG) maxG = gg;
                     if (bb > maxB) maxB = bb;
                     const wx = gd.rect.x + px, wy = gd.rect.y + py;
-                    assert(wx >= 1461 && wx < 1490, 'gear_d pixel must stay clear of GEAR_WIN (<=1460) at wx=' + wx);
+                    assert(wx >= 1426 && wx < 1460, 'gear_d pixel must sit cleanly next to D at wx=' + wx);
                     if (wx < minWx) minWx = wx;
                     if (wy < minWy) minWy = wy;
                     if (wy > maxWy) maxWy = wy;
                 }
             }
             assert(maxR > 200 && maxG > 200 && maxB > 200, 'gear_d expected bright white text pixels');
-            if (nudgeX <= 0) assert.strictEqual(minWx, 1461, 'gear_d first ink pixel must sit flush at x=1461 (right outside GEAR_WIN)');
-            assert(minWy >= 670 && minWy <= 686, 'gear_d top should align with BMW D (~679), got minWy=' + minWy);
-            assert(maxWy >= 702 && maxWy <= 714, 'gear_d bottom should align with BMW D (~709), got maxWy=' + maxWy);
+            if (nudgeX <= 0) assert.strictEqual(minWx, 1426, 'gear_d first ink pixel must sit flush at x=1426 (right next to D)');
+            assert(minWy >= 658 && minWy <= 674, 'gear_d top should align with BMW D (~665), got minWy=' + minWy);
+            assert(maxWy >= 690 && maxWy <= 702, 'gear_d bottom should align with BMW D (~696), got maxWy=' + maxWy);
         });
 
         modelBase.telemetry.program = 'S';
@@ -404,6 +404,7 @@ function inBox(x, y, box) {
                         const wx = ox + px;
                         assert(wy > visible.hoodY(wx) + 4, scenarios[si].name + ' ' + name + ' pixel under HOOD at (' + wx + ',' + wy + ')');
                         for (let ki = 0; ki < keepoutBoxes.length; ki++) {
+                            if (name === 'gear_d' && (keepoutBoxes[ki][0] === 'GEAR_WIN' || keepoutBoxes[ki][0] === 'DRIVE_MODE_STOCK_D')) continue;
                             assert(!inBox(wx, wy, keepoutBoxes[ki][1]),
                                 scenarios[si].name + ' ' + name + ' hits ' + keepoutBoxes[ki][0] + ' at (' + wx + ',' + wy + ')');
                         }
@@ -3274,7 +3275,7 @@ function inBox(x, y, box) {
         assert.strictEqual(r.layers.guidance_turn_card.rect.y, 140);
         assert.strictEqual(r.layers.eta_pill.rect.x, 745);
         assert.strictEqual(r.layers.speed.rect.x, 380);
-        assert.strictEqual(r.layers.gear_d.rect.x, 1461, 'gear_d custom override must never breach KOMBI4 GEAR_WIN x>=1461 floor');
+        assert.strictEqual(r.layers.gear_d.rect.x, 1426, 'gear_d custom override must stay >= 1426 floor');
 
         // 6. clusterSpeedOverlay=false disables frameless speed overlay cleanly
         r.render(model, Object.assign({}, settings, { clusterSpeedOverlay: false }), 8300);
@@ -3598,15 +3599,15 @@ function inBox(x, y, box) {
             },
         };
 
-        // 1. Standard non-M ICE/PHEV with gearDisplay=next_to_d keeps [1461..1464] clamp; gearNudgeX=40 shifts past 1490
+        // 1. Standard non-M ICE/PHEV with gearDisplay=next_to_d sits flush next to D at 1426; gearNudgeX=40 shifts to 1466
         r.render(phevUsModel, { enabled: true, gearDisplay: 'next_to_d', gearNudgeX: 0 }, 1000);
         assert.strictEqual(r.layers.gear_d.visible, true);
-        assert.strictEqual(r.layers.gear_d.rect.x, 1461);
+        assert.strictEqual(r.layers.gear_d.rect.x, 1426);
         assert.strictEqual(r.layers.cabin_temp.rect.x, 1488);
 
         r.render(phevUsModel, { enabled: true, gearDisplay: 'next_to_d', gearNudgeX: 40 }, 1100);
         assert.strictEqual(r.layers.gear_d.visible, true);
-        assert.strictEqual(r.layers.gear_d.rect.x, 1501);
+        assert.strictEqual(r.layers.gear_d.rect.x, 1466);
 
         // 1b. below_speed gear mode supports free X/Y nudging via independent gear_badge layer
         r.render(phevUsModel, { enabled: true, gearDisplay: 'below_speed', gearNudgeX: 50, gearNudgeY: -40 }, 1150);

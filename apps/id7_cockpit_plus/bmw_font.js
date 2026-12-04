@@ -628,18 +628,37 @@ let digitalTtf = null;
 
 function loadDigitalVectorTtf() {
     if (digitalTtf) return digitalTtf;
-    // Crisp beveled 7-segment motorsport digital font (unitsPerEm=1000, height=760, width=480)
-    const x0 = 46, x1 = 526, y0 = 0, y1 = 760, yc = 380;
-    const t = 98, c = 49, g = 18;
+    // Classic diamond-tipped hexagonal 7-segment LCD font (unitsPerEm=1000)
+    // Symmetrical pointed hexagonal bars with 45-deg mitered outer corners & crisp parallel gaps.
+    const xL = 92, xR = 444;          // vertical bar centers (span=352)
+    const yB = 68, yM = 406, yT = 744; // horizontal bar centers (span=676, outer height=812)
+    const r = 68;                      // half bar thickness (bar thickness=136)
+    const g = 21;                      // miter gap offset from each corner node
     const poly = (pts) => pts.map((p) => ({ x: p[0], y: p[1], on: true }));
+    const hSeg = (xa, xb, yc) => poly([
+        [xa, yc],
+        [xa + r, yc + r],
+        [xb - r, yc + r],
+        [xb, yc],
+        [xb - r, yc - r],
+        [xa + r, yc - r],
+    ]);
+    const vSeg = (xc, ya, yb) => poly([
+        [xc, ya],
+        [xc + r, ya + r],
+        [xc + r, yb - r],
+        [xc, yb],
+        [xc - r, yb - r],
+        [xc - r, ya + r],
+    ]);
     const SEG = {
-        A: poly([[x0 + g, y1], [x1 - g, y1], [x1 - g - c, y1 - t], [x0 + g + c, y1 - t]]),
-        D: poly([[x0 + g + c, y0 + t], [x1 - g - c, y0 + t], [x1 - g, y0], [x0 + g, y0]]),
-        G: poly([[x0 + g + c, yc + t / 2], [x1 - g - c, yc + t / 2], [x1 - g, yc], [x1 - g - c, yc - t / 2], [x0 + g + c, yc - t / 2], [x0 + g, yc]]),
-        F: poly([[x0, y1 - g], [x0 + t, y1 - g - c], [x0 + t, yc + g + c / 2], [x0 + t / 2, yc + g], [x0, yc + g + c / 2]]),
-        B: poly([[x1, y1 - g], [x1, yc + g + c / 2], [x1 - t / 2, yc + g], [x1 - t, yc + g + c / 2], [x1 - t, y1 - g - c]]),
-        E: poly([[x0, yc - g - c / 2], [x0 + t / 2, yc - g], [x0 + t, yc - g - c / 2], [x0 + t, y0 + g + c], [x0, y0 + g]]),
-        C: poly([[x1, yc - g - c / 2], [x1, y0 + g], [x1 - t, y0 + g + c], [x1 - t, yc - g - c / 2], [x1 - t / 2, yc - g]]),
+        A: hSeg(xL + g, xR - g, yT),
+        G: hSeg(xL + g, xR - g, yM),
+        D: hSeg(xL + g, xR - g, yB),
+        F: vSeg(xL, yM + g, yT - g),
+        B: vSeg(xR, yM + g, yT - g),
+        E: vSeg(xL, yB + g, yM - g),
+        C: vSeg(xR, yB + g, yM - g),
     };
     const DIGITS = {
         '0': 'ABCDEF',
@@ -655,7 +674,7 @@ function loadDigitalVectorTtf() {
         '-': 'G',
     };
     const shiftPoly = (pts, dx) => pts.map((p) => ({ x: p.x + dx, y: p.y, on: p.on }));
-    const oneShift = -(x1 - x0 - t); // align '1' (B/C) to x0..x0+t so '10'/'11'/'120' never overlap
+    const oneShift = -(xR - xL); // align '1' (B/C) to xL so '10'/'11'/'120' have crisp even spacing
     const map = Object.create(null);
     const keys = Object.keys(DIGITS);
     for (let i = 0; i < keys.length; i++) {
@@ -666,7 +685,7 @@ function loadDigitalVectorTtf() {
         for (let j = 0; j < segs.length; j++) {
             contours.push(ch === '1' ? shiftPoly(SEG[segs[j]], oneShift) : SEG[segs[j]]);
         }
-        map[cp] = { adv: ch === '1' ? 248 : 596, contours };
+        map[cp] = { adv: ch === '1' ? 246 : 566, contours };
     }
     digitalTtf = {
         unitsPerEm: 1000,
@@ -728,7 +747,7 @@ function getDynamicHandle(familyName, pxSize) {
         : (canonFam === 'sport_bold' ? 0.032
             : (canonFam === 'bold' ? 0.011
                 : (canonFam === 'num' ? 0.008 : 0)));
-    const skewRatio = isDigital ? 0.22 : 0;
+    const skewRatio = isDigital ? 0.25 : 0;
     const xStretch = isSport ? 0.76 : (canonFam === 'sport_bold' ? 0.95 : 1);
     const effSz = isSport ? Math.round(sz * 1.38) : (isDigital ? Math.round(sz * 1.12) : sz);
     const scale = effSz / ttf.unitsPerEm;
