@@ -247,9 +247,9 @@ function drawLightningBolt(cv, x0, y0, col, heightPx) {
 const BELOW_SPEED_BASE = { x: 392, y: 445, w: 214, h: 84 };
 // Bottom-left real-time fuel / efficiency readout right next to OEM clock (baseline y=696 matching OEM clock & D)
 const BOTTOM_FUEL_BASE = { x: 472, y: 646, w: 260, h: 58 };
-// Close next to stock 'D' (1395..1420 -> +6px gap at x=1426, baseline y=696 matching OEM D).
-// Note: x <= 1460 sits inside KOMBI4 GEAR_WIN (1380..1460); users can nudge +35 in settings to step back out to 1461 if needed.
-const GEAR_D_BASE = { x: 1426, y: 647, w: 28, h: 56 };
+// Strictly x >= 1461 so we NEVER overlap KOMBI4's GEAR_WIN (1380..1460), which both clips digits
+// and latches BMW's safety BLACK_BOX over the Right Wing (1406..1597, 342..419). Baseline y=696 matches OEM D.
+const GEAR_D_BASE = { x: 1461, y: 647, w: 28, h: 56 };
 // Compact stacked OEM 'CABIN' micro-header + HVAC-colored interior temp between gear_d (1461..1487) and stock ambient (+57°F at 1540+)
 const CABIN_TEMP_BASE = { x: 1488, y: 654, w: 51, h: 50 };
 const BRAKE_RAIL_BASE = { x: 1280, y: 609, w: 296, h: 31 };
@@ -1768,15 +1768,15 @@ class OverlayRenderer {
             // 1b. Zone 2: Shift Position — freely movable gear_badge in below_speed mode, or GEAR_WIN-safe next_to_d
             const showGearDigit = !t.mdriveActive && gearDisplay === 'next_to_d' && inNormalD;
             if (showGearDigit) {
-                const gdNx = clamp(gearNudgeX, -12, 140);
+                const gdNx = clamp(gearNudgeX, 0, 120);
                 const gdNy = clamp(gearNudgeY, -16, 12);
                 const gdRect = resolveWidgetRect(layoutState, 'gear_d', GEAR_D_BASE, cx + gdNx, cy + gdNy, {
-                    minX: gdNx < 0 ? 1414 : 1426,
-                    maxX: gdNx > 0 ? 1566 : 1430,
+                    minX: 1461,
+                    maxX: gdNx > 0 ? 1580 : 1464,
                     minY: gdNy !== 0 ? 631 : 643,
                     maxY: gdNy !== 0 ? 659 : 655,
                 });
-                if (gdNx >= 0) gdRect.x = Math.max(1426, gdRect.x);
+                gdRect.x = Math.max(1461, gdRect.x);
                 const lGd = this._ensureOrLocal('gear_d', Object.assign({ target: 'panel', visible: true, z: 14 }, gdRect));
                 this._paintGearNextToD(lGd.cv, String(Math.round(t.gear)));
                 this._setVisible('gear_d', true);
