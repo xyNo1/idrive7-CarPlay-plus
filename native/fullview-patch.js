@@ -15,12 +15,12 @@ const path = require('path');
 
 const UPSTREAM_PINS = {
   idriveAppsRepo: 'robertnisipeanu/idrive-apps',
-  idriveAppsCommit: '9da968c8644ef4f6bcce174b0836f9f24d8db7fb',
+  idriveAppsCommit: '067c04a7cfffcdbeaaa17e3b4cda2eaa5a2a197c',
   mguStoreRepo: 'robertnisipeanu/mgu-store',
   mguStoreCommit: '37702a880f1ed5fd346f4c944127fb276920be9c',
-  clusterRenderVersion: '2.9.17',
-  wazeOnClusterVersion: '2.9.7',
-  robertnWazeAppVersion: '0.6.17',
+  clusterRenderVersion: '2.9.18',
+  wazeOnClusterVersion: '2.9.8',
+  robertnWazeAppVersion: '0.7.1',
   mguRenderVersion: '0.6.26'
 };
 
@@ -158,11 +158,12 @@ const MASK_VIDEO_SHADERS_CPP = [
   '    return mix(b, a, h) - k * h * (1.0 - h);',
   '}',
   'vec3 rgb565(float lo, float hi) {',
-  '    float v = hi * 256.0 + lo;',
-  '    float r = floor(v / 2048.0);',
-  '    float g = floor(mod(v, 2048.0) / 32.0);',
-  '    float b = mod(v, 32.0);',
-  '    return vec3(r / 31.0, g / 63.0, b / 31.0);',
+  '    float r = floor(hi * 0.125);',
+  '    float g_hi = hi - r * 8.0;',
+  '    float g_lo = floor(lo * 0.03125);',
+  '    float b = lo - g_lo * 32.0;',
+  '    float g = g_hi * 8.0 + g_lo;',
+  '    return vec3(r * (1.0 / 31.0), g * (1.0 / 63.0), b * (1.0 / 31.0));',
   '}',
   'void main() {',
   '    float ma = 1.0;',
@@ -220,17 +221,20 @@ const MASK_VIDEO_SHADERS_CPP = [
   '        if (ma <= 0.002) discard;',
   '    }',
   '    vec2 p = clamp(floor(v_uv * u_size), vec2(0.0), u_size - 1.0);',
-  '    vec2 blk = floor(p / 4.0);',
+  '    vec2 blk = floor(p * 0.25);',
   '    vec2 q = p - blk * 4.0;',
-  '    vec2 tex = vec2(u_size.x * 0.5, u_size.y * 0.25);',
-  '    vec4 e = texture2D(u_image, vec2(blk.x * 2.0 + 0.5, blk.y + 0.5) / tex);',
-  '    vec4 s = texture2D(u_image, vec2(blk.x * 2.0 + 1.5, blk.y + 0.5) / tex);',
+  '    vec2 inv_tex = vec2(2.0, 4.0) / u_size;',
+  '    float ty = (blk.y + 0.5) * inv_tex.y;',
+  '    vec4 e = texture2D(u_image, vec2((blk.x * 2.0 + 0.5) * inv_tex.x, ty));',
+  '    vec4 s = texture2D(u_image, vec2((blk.x * 2.0 + 1.5) * inv_tex.x, ty));',
   '    vec3 c0 = rgb565(byte_of(e.r), byte_of(e.g));',
   '    vec3 c1 = rgb565(byte_of(e.b), byte_of(e.a));',
   '    float row = byte_of(q.y < 1.0 ? s.r : q.y < 2.0 ? s.g : q.y < 3.0 ? s.b : s.a);',
-  '    float div = q.x < 1.0 ? 1.0 : q.x < 2.0 ? 4.0 : q.x < 3.0 ? 16.0 : 64.0;',
-  '    float sel = mod(floor(row / div), 4.0);',
-  '    vec3 c = sel < 0.5 ? c0 : sel < 1.5 ? c1 : sel < 2.5 ? (2.0 * c0 + c1) / 3.0 : (c0 + 2.0 * c1) / 3.0;',
+  '    float mul = q.x < 1.0 ? 1.0 : q.x < 2.0 ? 0.25 : q.x < 3.0 ? 0.0625 : 0.015625;',
+  '    float shifted = floor(row * mul);',
+  '    float sel = shifted - floor(shifted * 0.25) * 4.0;',
+  '    float w = sel < 0.5 ? 0.0 : sel < 1.5 ? 1.0 : sel < 2.5 ? (1.0 / 3.0) : (2.0 / 3.0);',
+  '    vec3 c = mix(c0, c1, w);',
   '    gl_FragColor = vec4(c, u_opacity * ma);',
   '})";',
   ''
@@ -376,7 +380,7 @@ function patchHostVideoMask(crDir) {
         '{',
         '    const Rect r = drawn_params().rect;',
         '    const float size[2] = {(float)p_.w, (float)p_.h}, zero = 0.0f;',
-        '    const bool masked = edge_.has_mask() && mask_fx_[0] && mask_fx_[1];',
+        '    const bool masked = edge_.has_mask() && mask_fx_[1] && (p_.always_packed || mask_fx_[0]);',
         '    block_quad_ = g->quad(masked ? mask_fx_[1] : block_effect_, r);',
         '    bool ok = block_quad_ && g->turn(block_quad_, drawn_params().turn()) && g->texture(block_quad_, "u_image", block_buf_[0]) &&',
         '              g->uniform(block_quad_, "u_size", size, 2) && g->uniform(block_quad_, "u_opacity", &zero, 1) &&',
@@ -386,18 +390,21 @@ function patchHostVideoMask(crDir) {
         '        const float mask_sz[2] = {(float)r.w, (float)r.h};',
         '        ok = g->uniform(block_quad_, "u_mask", mask, 4) && g->uniform(block_quad_, "u_mask_sz", mask_sz, 2);',
         '    }',
+        '    if (p_.always_packed) masked_quads_ = ok && masked;',
         '    return ok;',
         '}',
         '',
         'void VideoLayer::set_mask()',
         '{',
-        '    if (!g_ || !atlas_quad_ || !masked_quads_)',
+        '    if (!g_ || (!atlas_quad_ && !block_quad_) || !masked_quads_)',
         '        return;',
         '    const Rect r = drawn_params().rect;',
         '    const float mask[4] = {(float)edge_.mask_mode, (float)edge_.mask_feather, (float)r.x, (float)r.y};',
         '    const float mask_sz[2] = {(float)r.w, (float)r.h};',
-        '    g_->uniform(atlas_quad_, "u_mask", mask, 4);',
-        '    g_->uniform(atlas_quad_, "u_mask_sz", mask_sz, 2);',
+        '    if (atlas_quad_) {',
+        '        g_->uniform(atlas_quad_, "u_mask", mask, 4);',
+        '        g_->uniform(atlas_quad_, "u_mask_sz", mask_sz, 2);',
+        '    }',
         '    if (block_quad_) {',
         '        g_->uniform(block_quad_, "u_mask", mask, 4);',
         '        g_->uniform(block_quad_, "u_mask_sz", mask_sz, 2);',
@@ -422,15 +429,19 @@ function patchHostVideoMask(crDir) {
         '    mask_fx_[0] = mask_atlas;',
         '    mask_fx_[1] = mask_block;',
         '    if (g_) {',
-        '        const bool want_mask = edge_.has_mask() && mask_fx_[0] && (!p_.pan_blocks || mask_fx_[1]);',
-        '        if (want_mask != masked_quads_ && atlas_quad_) {',
-        '            g_->drop_quad(atlas_quad_);',
-        '            atlas_quad_ = 0;',
+        '        const bool want_mask = edge_.has_mask() && (p_.always_packed ? (mask_fx_[1] != 0) : (mask_fx_[0] != 0 && (!p_.pan_blocks || mask_fx_[1] != 0)));',
+        '        if (want_mask != masked_quads_ && (atlas_quad_ || block_quad_)) {',
+        '            if (atlas_quad_) {',
+        '                g_->drop_quad(atlas_quad_);',
+        '                atlas_quad_ = 0;',
+        '            }',
         '            if (block_quad_) {',
         '                g_->drop_quad(block_quad_);',
         '                block_quad_ = 0;',
         '            }',
-        '            make_atlas_quads(g_);',
+        '            if (!p_.always_packed && atlas_buf_) {',
+        '                make_atlas_quads(g_);',
+        '            }',
         '            if (p_.pan_blocks && block_buf_[0]) {',
         '                make_block_quads(g_);',
         '                if (block_quad_ && block_bank_)',
@@ -591,71 +602,63 @@ function patchHostVideoMask(crDir) {
     }
   }
   if (srv.indexOf('kBootFullviewOwner') === -1 && srv.indexOf('Server::Server(Compositor *comp, SlotManager *slots, const std::string &backend)') !== -1) {
+    const bootHelpers = [
+      'static const uint64_t kBootFullviewOwner = 0xFFFFFFFFFFFFFFFEULL;',
+      '',
+      'void Server::init_boot_fullview()',
+      '{',
+      '    FILE *fp = std::fopen("/var/opt/cluster-render/boot-fullview.conf", "r");',
+      '    if (!fp) return;',
+      '    int feather = 52;',
+      '    if (std::fscanf(fp, "%d", &feather) != 1) feather = 52;',
+      '    std::fclose(fp);',
+      '    if (feather < 0) feather = 0;',
+      '    if (feather > 160) feather = 160;',
+      '    const int panel = slots_->index("panel");',
+      '    const int map = slots_->index("map");',
+      '    if (panel < 0 || map < 0) return;',
+      '    const TargetSpec &ms = slots_->targets()[map];',
+      '    LayerParams lp;',
+      '    lp.rect = Rect{960, 360, 1, 1};',
+      '    lp.z = 1;',
+      '    lp.visible = true;',
+      '    lp.contend = false;',
+      '    std::string err;',
+      '    const uint32_t id = comp_->add_image(kBootFullviewOwner, panel, lp, 1, 1, 0, Sampling::Nearest, 0, &err);',
+      '    if (!id) return;',
+      '    Layer *l = comp_->layer(kBootFullviewOwner, id);',
+      '    if (l && std::strcmp(l->kind(), "image") == 0) {',
+      '        static const uint8_t px[4] = {0, 0, 0, 0};',
+      '        static_cast<ImageLayer *>(l)->update({}, px, sizeof px, &err);',
+      '    }',
+      '    Host h;',
+      '    h.rect = Rect{96, 0, 1728, 668};',
+      '    const uint32_t src_h = std::max<uint32_t>(32, std::min<uint32_t>(ms.height, (ms.height * 668u / 720u) & ~1u));',
+      '    h.src = Rect{0, 0, ms.width, src_h};',
+      '    h.shown = true;',
+      '    h.edge.mask_mode = 1;',
+      '    h.edge.mask_feather = (uint32_t)feather;',
+      '    if (comp_->host_layers(kBootFullviewOwner, panel, map, h, &err)) {',
+      '        boot_host_active_ = true;',
+      '        log_info("server: boot fullview host active (feather=%d)", feather);',
+      '    } else {',
+      '        comp_->remove_owner(kBootFullviewOwner);',
+      '    }',
+      '}',
+      '',
+      'void Server::release_boot_fullview()',
+      '{',
+      '    if (!boot_host_active_) return;',
+      '    comp_->remove_owner(kBootFullviewOwner);',
+      '    boot_host_active_ = false;',
+      '    log_info("server: boot fullview host handed over to client");',
+      '}',
+      ''
+    ].join('\n');
     srv = replaceExactOrThrow(
       srv,
-      [
-        'Server::Server(Compositor *comp, SlotManager *slots, const std::string &backend)',
-        '    : comp_(comp), slots_(slots), backend_(backend)',
-        '{',
-        '}'
-      ].join('\n'),
-      [
-        'static const uint64_t kBootFullviewOwner = 0xFFFFFFFFFFFFFFFEULL;',
-        '',
-        'void Server::init_boot_fullview()',
-        '{',
-        '    FILE *fp = std::fopen("/var/opt/cluster-render/boot-fullview.conf", "r");',
-        '    if (!fp) return;',
-        '    int feather = 52;',
-        '    if (std::fscanf(fp, "%d", &feather) != 1) feather = 52;',
-        '    std::fclose(fp);',
-        '    if (feather < 0) feather = 0;',
-        '    if (feather > 160) feather = 160;',
-        '    const int panel = slots_->index("panel");',
-        '    const int map = slots_->index("map");',
-        '    if (panel < 0 || map < 0) return;',
-        '    const TargetSpec &ms = slots_->targets()[map];',
-        '    LayerParams lp;',
-        '    lp.rect = Rect{960, 360, 1, 1};',
-        '    lp.z = 1;',
-        '    lp.visible = true;',
-        '    lp.contend = false;',
-        '    std::string err;',
-        '    const uint32_t id = comp_->add_image(kBootFullviewOwner, panel, lp, 1, 1, 0, Sampling::Nearest, 0, &err);',
-        '    if (!id) return;',
-        '    Layer *l = comp_->layer(kBootFullviewOwner, id);',
-        '    if (l && std::strcmp(l->kind(), "image") == 0) {',
-        '        static const uint8_t px[4] = {0, 0, 0, 0};',
-        '        static_cast<ImageLayer *>(l)->update({}, px, sizeof px, &err);',
-        '    }',
-        '    Host h;',
-        '    h.rect = Rect{96, 0, 1728, 668};',
-        '    const uint32_t src_h = std::max<uint32_t>(32, std::min<uint32_t>(ms.height, (ms.height * 668u / 720u) & ~1u));',
-        '    h.src = Rect{0, 0, ms.width, src_h};',
-        '    h.shown = true;',
-        '    h.edge.mask_mode = 1;',
-        '    h.edge.mask_feather = (uint32_t)feather;',
-        '    if (comp_->host_layers(kBootFullviewOwner, panel, map, h, &err)) {',
-        '        boot_host_active_ = true;',
-        '        log_info("server: boot fullview host active (feather=%d)", feather);',
-        '    } else {',
-        '        comp_->remove_owner(kBootFullviewOwner);',
-        '    }',
-        '}',
-        '',
-        'void Server::release_boot_fullview()',
-        '{',
-        '    if (!boot_host_active_) return;',
-        '    comp_->remove_owner(kBootFullviewOwner);',
-        '    boot_host_active_ = false;',
-        '    log_info("server: boot fullview host handed over to client");',
-        '}',
-        '',
-        'Server::Server(Compositor *comp, SlotManager *slots, const std::string &backend)',
-        '    : comp_(comp), slots_(slots), backend_(backend)',
-        '{',
-        '}'
-      ].join('\n'),
+      'Server::Server(Compositor *comp, SlotManager *slots, const std::string &backend)',
+      bootHelpers + '\nServer::Server(Compositor *comp, SlotManager *slots, const std::string &backend)',
       'src/server.cpp Server ctor boot fullview'
     );
     srv = replaceExactOrThrow(
@@ -764,32 +767,47 @@ function patchIdriveApps(rootDir) {
   const patchdPath = path.join(wocDir, 'patch', 'patchd.js');
   let patchd = fs.readFileSync(patchdPath, 'utf8');
   if (patchd.indexOf('COCKPIT_FULLVIEW_RES') === -1) {
-    patchd = replaceExactOrThrow(
-      patchd,
-      'function planArgs(panel, mode, unproven) {',
-      [
-        'function cockpitFullviewResArgs() {',
-        '    try {',
-        "        var cf = fs.existsSync('/var/opt/waze-on-cluster/current/waze-on-cluster.conf')",
-        "            ? '/var/opt/waze-on-cluster/current/waze-on-cluster.conf'",
-        "            : '/var/opt/waze-on-cluster/waze-on-cluster.conf';",
-        "        if (fs.existsSync(cf) && /^\\s*tex_size\\s*=\\s*(?:1224x540|1632x720)\\b/m.test(fs.readFileSync(cf, 'utf8'))) {",
-        "            return ['--res', '1224x540', '--safe', '630x428+296+30'];",
-        '        }',
-        '    } catch (e) {}',
-        '    return [];',
-        '}',
-        '/* COCKPIT_FULLVIEW_RES */',
-        'function planArgs(panel, mode, unproven) {'
-      ].join('\n'),
-      'patch/patchd.js'
-    );
-    patchd = replaceExactOrThrow(
-      patchd,
-      "    var args = ['--panel', panel, '--coding', CODING].concat(unproven ? ['--unproven'] : []);",
-      "    var args = ['--panel', panel, '--coding', CODING].concat(unproven ? ['--unproven'] : []).concat(panel === 'high' ? cockpitFullviewResArgs() : []);",
-      'patch/patchd.js args'
-    );
+    const resHelper = [
+      'function cockpitFullviewResArgs() {',
+      '    try {',
+      "        var cf = fs.existsSync('/var/opt/waze-on-cluster/current/waze-on-cluster.conf')",
+      "            ? '/var/opt/waze-on-cluster/current/waze-on-cluster.conf'",
+      "            : '/var/opt/waze-on-cluster/waze-on-cluster.conf';",
+      "        if (fs.existsSync(cf) && /^\\s*tex_size\\s*=\\s*(?:1224x540|1632x720)\\b/m.test(fs.readFileSync(cf, 'utf8'))) {",
+      "            return ['--res', '1224x540', '--safe', '630x428+296+30'];",
+      '        }',
+      '    } catch (e) {}',
+      '    return [];',
+      '}',
+      '/* COCKPIT_FULLVIEW_RES */'
+    ].join('\n');
+    if (patchd.indexOf('function planArgs(panel, mode) {') !== -1) {
+      patchd = replaceExactOrThrow(
+        patchd,
+        'function planArgs(panel, mode) {',
+        resHelper + '\nfunction planArgs(panel, mode) {',
+        'patch/patchd.js'
+      );
+      patchd = replaceExactOrThrow(
+        patchd,
+        "    var args = ['--panel', panel];",
+        "    var args = ['--panel', panel].concat(panel === 'high' ? cockpitFullviewResArgs() : []);",
+        'patch/patchd.js args'
+      );
+    } else {
+      patchd = replaceExactOrThrow(
+        patchd,
+        'function planArgs(panel, mode, unproven) {',
+        resHelper + '\nfunction planArgs(panel, mode, unproven) {',
+        'patch/patchd.js'
+      );
+      patchd = replaceExactOrThrow(
+        patchd,
+        "    var args = ['--panel', panel, '--coding', CODING].concat(unproven ? ['--unproven'] : []);",
+        "    var args = ['--panel', panel, '--coding', CODING].concat(unproven ? ['--unproven'] : []).concat(panel === 'high' ? cockpitFullviewResArgs() : []);",
+        'patch/patchd.js args'
+      );
+    }
     if (patchd.indexOf('var keep = rec && rec.enabled === true && Array.isArray(rec.args) && rec.args.length ? rec.args : null;') !== -1) {
       patchd = replaceExactOrThrow(
         patchd,
@@ -801,13 +819,12 @@ function patchIdriveApps(rootDir) {
     fs.writeFileSync(patchdPath, patchd, 'utf8');
   }
 
-  // 4b. Patch carplay_locate.js so ShowUI requests pure map-only mode (maps:/car/instrumentcluster/map, itemType 1)
-  // on the head unit when tex_size = 1224x540/1632x720, suppressing Apple Maps' duplicate grey turn card & ETA pill
-  // while leaving host unit tests (where /var/opt/waze-on-cluster is absent) on stock ?showETA=yes.
+  // 4b. Patch carplay_locate.js on older upstream trees where SHOWUI_URL defaulted to ?showETA=yes.
+  // Upstream >= 0.15.0 already ships `var SHOWUI_URL = MAP_URL;` (maps:/car/instrumentcluster/map) natively.
   const locatePath = path.join(wocDir, 'patch', 'carplay_locate.js');
   if (fs.existsSync(locatePath)) {
     let loc = fs.readFileSync(locatePath, 'utf8');
-    if (loc.indexOf('COCKPIT_MAP_ONLY_SHOWUI') === -1) {
+    if (loc.indexOf('COCKPIT_MAP_ONLY_SHOWUI') === -1 && loc.indexOf("var SHOWUI_URL = ALT_URL + '?showETA=yes';") !== -1) {
       loc = replaceExactOrThrow(
         loc,
         "var SHOWUI_URL = ALT_URL + '?showETA=yes';",
@@ -854,12 +871,21 @@ function patchIdriveApps(rootDir) {
   if (fs.existsSync(wocCtrlPath)) {
     let wocCtrl = fs.readFileSync(wocCtrlPath, 'utf8');
     if (wocCtrl.indexOf("'1224x540'") === -1) {
-      wocCtrl = replaceExactOrThrow(
-        wocCtrl,
-        "(ps.res && ps.res !== SIZE) || (ps.safe && ps.safe !== SAFE) || ps.mapurl === 'no-eta'",
-        "(ps.res && ps.res !== SIZE && ps.res !== '1224x540' && ps.res !== '1632x720') || (ps.safe && ps.safe !== SAFE && ps.safe !== '630x428+296+30' && ps.safe !== '840x570+396+40') || ps.mapurl === 'no-eta'",
-        'apps/robertn_waze_cluster/src/waze_cluster_control.js'
-      );
+      if (wocCtrl.indexOf("(ps.res && ps.res !== SIZE) || ps.safe || ps.mapurl === 'outdated'") !== -1) {
+        wocCtrl = replaceExactOrThrow(
+          wocCtrl,
+          "(ps.res && ps.res !== SIZE) || ps.safe || ps.mapurl === 'outdated'",
+          "(ps.res && ps.res !== SIZE && ps.res !== '1224x540' && ps.res !== '1632x720') || (ps.safe && ps.safe !== '630x428+296+30' && ps.safe !== '840x570+396+40') || ps.mapurl === 'outdated'",
+          'apps/robertn_waze_cluster/src/waze_cluster_control.js'
+        );
+      } else {
+        wocCtrl = replaceExactOrThrow(
+          wocCtrl,
+          "(ps.res && ps.res !== SIZE) || (ps.safe && ps.safe !== SAFE) || ps.mapurl === 'no-eta'",
+          "(ps.res && ps.res !== SIZE && ps.res !== '1224x540' && ps.res !== '1632x720') || (ps.safe && ps.safe !== SAFE && ps.safe !== '630x428+296+30' && ps.safe !== '840x570+396+40') || ps.mapurl === 'no-eta'",
+          'apps/robertn_waze_cluster/src/waze_cluster_control.js'
+        );
+      }
       fs.writeFileSync(wocCtrlPath, wocCtrl, 'utf8');
     }
   }

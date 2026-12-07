@@ -116,6 +116,11 @@ jobs:
           git -C /tmp/up/idrive-apps -c user.name="ci" -c user.email="ci@local" commit -q -am "Apply Cockpit+ FullView 1632x720 patch"
           git -C /tmp/up/mgu-store -c user.name="ci" -c user.email="ci@local" commit -q --allow-empty -am "Prepare mgu-render release"
 
+          # Install pinned Rust toolchain + clippy for waze-on-cluster 0.14.30+ native daemons host tests
+          if [ -f /tmp/up/idrive-apps/native/waze-on-cluster/daemon/rust-toolchain.toml ]; then
+            (cd /tmp/up/idrive-apps/native/waze-on-cluster/daemon && rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" --profile minimal --component clippy)
+          fi
+
           # Verify C++ & patch unit tests after applying FullView patches
           make -C /tmp/up/idrive-apps/native/cluster-render test
           make -C /tmp/up/idrive-apps/native/waze-on-cluster test
@@ -175,7 +180,8 @@ jobs:
           ASSETS=(dist/*.tgz dist/*.png dist/mgu-store.json dist/catalog.json)
           CR_VER=$(node -e "console.log(require('./native/fullview-patch.js').UPSTREAM_PINS.clusterRenderVersion)")
           WOC_VER=$(node -e "console.log(require('./native/fullview-patch.js').UPSTREAM_PINS.wazeOnClusterVersion)")
-          NOTES="Cockpit+ v${VER} full open-source FullView 1632x720 suite for BMW iDrive 7 (cluster-render ${CR_VER} + waze-on-cluster ${WOC_VER} + robertn_waze_cluster 0.6.17 + mgu-render 0.6.26 + cockpit-fullview 1.0.0 + id7_cockpit_plus ${VER}). Zero paid components required."
+          WOC_APP_VER=$(node -e "console.log(require('./native/fullview-patch.js').UPSTREAM_PINS.robertnWazeAppVersion)")
+          NOTES="Cockpit+ v${VER} full open-source FullView 1632x720 suite for BMW iDrive 7 (cluster-render ${CR_VER} + waze-on-cluster ${WOC_VER} + robertn_waze_cluster ${WOC_APP_VER} + mgu-render 0.6.26 + cockpit-fullview 1.1.4 + id7_cockpit_plus ${VER}). Zero paid components required."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${ASSETS[@]}" --clobber
           else
