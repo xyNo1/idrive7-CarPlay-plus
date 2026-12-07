@@ -66,6 +66,10 @@ function buildSpeedGlyphAtlas(fontFamily, pxSize) {
     const f = fontsMod.get(fontFamily, sz, '0123456789-');
     if (!f) return null;
 
+    // 3px solid black 360-degree outline + 2px soft dark halo (total radius 5px)
+    // keeps white speed digits razor-sharp against bright white daytime maps with zero runtime cost.
+    const SHADOW_R = 5;
+    const SHADOW_D = SHADOW_R * 2;
     const items = [];
     let minOy = 0;
     let maxBot = 8;
@@ -87,24 +91,24 @@ function buildSpeedGlyphAtlas(fontFamily, pxSize) {
         const advScaled = Math.max(1, Math.round(adv * sc));
         if (oyScaled < minOy) minOy = oyScaled;
         if (oyScaled + h > maxBot) maxBot = oyScaled + h;
-        if (w + 4 > widest) widest = w + 4;
-        sumW += w + 2;
+        if (w + SHADOW_D > widest) widest = w + SHADOW_D;
+        sumW += w + SHADOW_D;
         items.push({ cp, rf, gx, gy, gw, gh, sc, w, h, ox: oxScaled, oy: oyScaled, adv: advScaled, x: 0, y: 0 });
     }
 
     // Italic glyphs (e.g. digital 7-seg & sport) overhang past their advance width on the top-right.
     // Shift glyph ox left by overhangR and shift the GPU text box right by the exact same overhangR
-    // so the screen position is pixel-identical while the top-right corner stays strictly inside the clip box.
+    // so the screen position is pixel-identical while the top-right corner & halo stay strictly inside the clip box.
     let maxOverhangR = 0;
     for (let i = 0; i < items.length; i++) {
-        const over = (items[i].ox + items[i].w + 2) - items[i].adv;
+        const over = (items[i].ox + items[i].w + SHADOW_R) - items[i].adv;
         if (over > maxOverhangR) maxOverhangR = over;
     }
-    const overhangR = maxOverhangR > 0 ? (maxOverhangR + 4) : 0;
+    const overhangR = maxOverhangR > 0 ? (maxOverhangR + 2) : 0;
 
-    const baselineY = Math.max(4, -Math.floor(minOy) + 4);
-    const line = Math.max(16, baselineY + Math.ceil(maxBot) + 4);
-    // Shelf-pack glyphs with 4px empty padding so 2px shadow dilation & bilinear filtering never bleed
+    const baselineY = Math.max(SHADOW_R + 2, -Math.floor(minOy) + SHADOW_R + 2);
+    const line = Math.max(16, baselineY + Math.ceil(maxBot) + SHADOW_R + 2);
+    // Shelf-pack glyphs with 4px empty padding so 5px outline/halo & bilinear filtering never bleed
     const pad = 4;
     const targetW = Math.min(1024, Math.max(widest + pad * 2, sumW + items.length * pad));
     let atlasW = 64;
@@ -118,8 +122,8 @@ function buildSpeedGlyphAtlas(fontFamily, pxSize) {
     let shelfH = 0;
     for (let i = 0; i < items.length; i++) {
         const it = items[i];
-        const cellW = it.w + 4;
-        const cellH = it.h + 4;
+        const cellW = it.w + SHADOW_D;
+        const cellH = it.h + SHADOW_D;
         if (curX + cellW + pad > atlasW) {
             curX = pad;
             curY += shelfH + pad;
@@ -129,14 +133,25 @@ function buildSpeedGlyphAtlas(fontFamily, pxSize) {
         it.cellY = curY;
         it.cellW = cellW;
         it.cellH = cellH;
-        it.x = curX + 2;
-        it.y = curY + 2;
+        it.x = curX + SHADOW_R;
+        it.y = curY + SHADOW_R;
         curX += cellW + pad;
         if (cellH > shelfH) shelfH = cellH;
     }
     const rawH = Math.max(16, curY + shelfH + pad);
     const atlasH = (rawH + 3) & ~3;
     if (atlasW > 2048 || atlasH > 2048) return null;
+
+    // Precompute circular kernel offsets (<=3px solid outline, 3..5px soft halo)
+    const kernel = [];
+    for (let dy = -SHADOW_R; dy <= SHADOW_R; dy++) {
+        for (let dx = -SHADOW_R; dx <= SHADOW_R; dx++) {
+            const d2 = dx * dx + dy * dy;
+            if (d2 > 25) continue;
+            const wt = d2 <= 9 ? 1.0 : (d2 <= 16 ? 0.68 : 0.34);
+            kernel.push(dx, dy, wt);
+        }
+    }
 
     const pixels = Buffer.alloc(atlasW * atlasH);
     const shadowPixels = Buffer.alloc(atlasW * atlasH);
@@ -157,23 +172,28 @@ function buildSpeedGlyphAtlas(fontFamily, pxSize) {
                     pixels[dstOff + x] = src[srcRow + sx] || 0;
                 }
             }
-            // Build 2px dilated bold shadow glyph inside [cellX..cellX+cellW, cellY..cellY+cellH]
+            // Build 3px solid outline + 2px soft halo inside [cellX..cellX+cellW, cellY..cellY+cellH]
+            const xMin = it.x;
+            const xMax = it.x + it.w;
+            const yMin = it.y;
+            const yMax = it.y + it.h;
             for (let cy = 0; cy < it.cellH; cy++) {
                 const gyOut = it.cellY + cy;
                 const dstRow = gyOut * atlasW;
                 for (let cx = 0; cx < it.cellW; cx++) {
                     const gxOut = it.cellX + cx;
                     let mx = 0;
-                    for (let dy = -2; dy <= 2; dy++) {
-                        const py = gyOut + dy;
-                        if (py < it.y || py >= it.y + it.h) continue;
-                        const pRow = py * atlasW;
-                        for (let dx = -2; dx <= 2; dx++) {
-                            if (dx * dx + dy * dy > 5) continue;
-                            const px = gxOut + dx;
-                            if (px < it.x || px >= it.x + it.w) continue;
-                            const v = pixels[pRow + px];
-                            if (v > mx) mx = v;
+                    for (let k = 0; k < kernel.length; k += 3) {
+                        const px = gxOut + kernel[k];
+                        if (px < xMin || px >= xMax) continue;
+                        const py = gyOut + kernel[k + 1];
+                        if (py < yMin || py >= yMax) continue;
+                        const v = pixels[py * atlasW + px];
+                        if (!v) continue;
+                        const wv = kernel[k + 2] === 1.0 ? v : ((v * kernel[k + 2] + 0.5) | 0);
+                        if (wv > mx) {
+                            mx = wv;
+                            if (mx >= 255) break;
                         }
                     }
                     shadowPixels[dstRow + gxOut] = mx;
@@ -185,7 +205,7 @@ function buildSpeedGlyphAtlas(fontFamily, pxSize) {
             it.cp + ':' + it.x + ',' + it.y + ',' + it.w + ',' + it.h + ',' + oxOut + ',' + lineTop + ',' + it.adv
         );
         shadowSpecs.push(
-            it.cp + ':' + it.cellX + ',' + it.cellY + ',' + it.cellW + ',' + it.cellH + ',' + (oxOut - 2) + ',' + (lineTop - 2) + ',' + it.adv
+            it.cp + ':' + it.cellX + ',' + it.cellY + ',' + it.cellW + ',' + it.cellH + ',' + (oxOut - SHADOW_R) + ',' + (lineTop - SHADOW_R) + ',' + it.adv
         );
     }
 
@@ -516,13 +536,19 @@ function drawTextOutline(cv, str, x, y, size, color, opts) {
 function drawTextBoldShadow(cv, str, x, y, size, color, opts) {
     const o = Object.assign({ literal: true }, opts || {});
     const large = size >= 26;
-    const shFar = [0, 2, 6, large ? 195 : 170];
+    const shFar = [0, 2, 6, large ? 210 : 180];
     const r = large ? 2 : 1;
     cv.text(str, x + (large ? 3 : 2), y + (large ? 4 : 3), size, shFar, o);
     cv.text(str, x - r, y, size, COL.outline, o);
     cv.text(str, x + r, y, size, COL.outline, o);
     cv.text(str, x, y - r, size, COL.outline, o);
     cv.text(str, x, y + r, size, COL.outline, o);
+    if (large) {
+        cv.text(str, x - r, y - r, size, COL.outline, o);
+        cv.text(str, x + r, y - r, size, COL.outline, o);
+        cv.text(str, x - r, y + r, size, COL.outline, o);
+        cv.text(str, x + r, y + r, size, COL.outline, o);
+    }
     return cv.text(str, x, y, size, color, o);
 }
 
@@ -3462,15 +3488,15 @@ class OverlayRenderer {
                 target: 'panel',
                 klass: 'overlay',
                 z: 12,
-                x: tx + 2,
-                y: ty + 3,
+                x: tx,
+                y: ty + 1,
                 w: tw,
                 h: th,
                 font: shadowFontRef,
                 max: 6,
                 align: alignMode,
                 size: atlas.line,
-                color: [0, 0, 0, 0.96],
+                color: [0, 0, 0, 1],
                 visible: true,
                 contend: false,
                 text: txt,
@@ -3526,7 +3552,7 @@ class OverlayRenderer {
             g.y = ty;
             g.w = tw;
             g.h = th;
-            this.cr.set(g.shadowRef, { x: tx + 2, y: ty + 3, w: tw, h: th });
+            this.cr.set(g.shadowRef, { x: tx, y: ty + 1, w: tw, h: th });
             this.cr.set(g.textRef, { x: tx, y: ty, w: tw, h: th });
         }
         this._setSpeedGpuVisible(true);
