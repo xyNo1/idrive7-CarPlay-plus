@@ -2168,12 +2168,26 @@ class SignalHub {
         // Start demand-gated optional SOME/IP watchers (GapVehicleAhead, Climate2, MediaTracker, NavTracker)
         this.syncDemand(this.ctx.settings && this.ctx.settings.values ? this.ctx.settings.values : {}, this._demandExtra);
 
-        // Poll /dev/shm/cluster-info every 500 ms and cooperatively signal /tmp/mgu-edrive-wanted.json
+        // Poll /dev/shm/cluster-info every 500 ms (completely skipped when user selects pure ICE; auto-backs off when auto-detected ICE is empty)
+        let ipcEmptyTicks = 0;
+        let lastIpcScanAt = 0;
+        const isManualIce = () => Boolean(this.ctx.settings && this.ctx.settings.get('vehicle') === 'ice' && this._demand && !this._demand.hvUds);
         const ipcTimer = setInterval(() => {
-            try { this._scanIpc(); } catch (e) { this.log.warn('ipc: ' + (e.message || e)); }
+            if (isManualIce()) return;
+            const now = Date.now();
+            const idleIce = !this.uds.smeAnswered && (this.live.rpm || 0) >= 350 &&
+                this.uds.stats && this.uds.stats.missed >= 4 && this._demand && this._demand.hvUds === false;
+            if (idleIce && ipcEmptyTicks >= 6 && now - lastIpcScanAt < 3000) return;
+            lastIpcScanAt = now;
+            try {
+                this._scanIpc();
+                ipcEmptyTicks = this.ipc.active ? 0 : Math.min(20, ipcEmptyTicks + 1);
+            } catch (e) { this.log.warn('ipc: ' + (e.message || e)); }
         }, 500);
         this.timers.push(ipcTimer);
-        try { this._scanIpc(); } catch (e) { /* ignore initial */ }
+        if (!isManualIce()) {
+            try { this._scanIpc(); } catch (e) { /* ignore initial */ }
+        }
 
         // Start strict ReadOnlyDiag poller (0x22 / 0x01 / 0x09 only)
         this._startUds().catch((e) => this.log.warn('uds init: ' + (e.message || e)));
@@ -2241,13 +2255,16 @@ class SignalHub {
 
         const wantGapAhead = (enabled && wantHud && ((s.hudHeadway || 'full') !== 'off' || anyHudHeadway)) || forceAll;
         const wantClimate = (enabled && wantPanel && s.cabinTempDisplay !== false) || forceAll;
-        const wantMedia = (enabled && wantPanel && (s.widgetMedia !== false || s.widgetTrip !== false)) || forceAll;
+        // BC stalk cycling is fed directly by SignalHub's core subscriptions (skipStalk: true),
+        // so HmiMediaState / CarPlayMedia (and album cover decoding) are only needed when widgetMedia is enabled.
+        const wantMedia = (enabled && wantPanel && s.widgetMedia !== false) || forceAll;
         const wantClusterNav = wantPanel && (
             s.clusterLaneBar !== false ||
             s.clusterTurnCard !== false ||
             s.clusterEtaPill !== false
         );
         const wantNav = (enabled && ((wantHud && (s.hudNavMode || 'own_nav_minimap') !== 'yield_route') || wantClusterNav)) || forceAll;
+        const wantNavHud = Boolean((enabled && wantHud) || forceAll);
 
         const crMode = s.cornerRightDisplay || 'auto';
         const clMode = s.cornerLeftDisplay || 'oil_cool';
@@ -2261,6 +2278,7 @@ class SignalHub {
             climate: wantClimate,
             media: wantMedia,
             nav: wantNav,
+            navHud: wantNavHud,
             effReason: wantIceReason,
             brakeUds: (enabled && ((wantCluster && (s.brakeIndicator || 'bar_num') !== 'off') || (wantHud && anyHudBrake))) || forceAll,
             hvUds: (enabled && veh !== 'ice') || forceAll,
@@ -2349,6 +2367,9 @@ class SignalHub {
             },
         });
 
+        if (typeof this.navTracker.setHudEnabled === 'function') {
+            this.navTracker.setHudEnabled(wantNavHud);
+        }
         if (wantNav && !this._navActive) {
             this._navActive = true;
             this.navTracker.start(this.ctx, this.log, () => Boolean(this._demand.nav));
@@ -2589,6 +2610,11 @@ class SignalHub {
     }
 
     _scanIpc() {
+        if (this.ctx.settings && this.ctx.settings.get('vehicle') === 'ice' && this._demand && !this._demand.hvUds) {
+            this.ipc.active = false;
+            this.ipc.list = [];
+            return;
+        }
         const now = Date.now();
         // Cooperatively signal eDrive (/tmp/mgu-edrive-wanted.json) so if eDrive is installed & running,
         // it shares live HV kW & SoC into /dev/shm/cluster-info instead of both apps competing over UDS.
@@ -2912,11 +2938,15 @@ class SignalHub {
             }
         };
 
-        // Prime HV SoC %, HV kW, and DSC brake pressure sensor ID immediately upon startup
+        // Prime HV SoC %, HV kW, and DSC brake pressure sensor ID immediately upon startup (strictly demand-gated)
         if (!this.isDemoActive() && !this.live.carLocked) {
-            readSmeSocAndTemp().catch(() => {});
-            readSmePower().catch(() => {});
-            exclusive(() => probeDscOnce(), false).catch(() => {});
+            if (this._demand.hvUds) {
+                readSmeSocAndTemp().catch(() => {});
+                readSmePower().catch(() => {});
+            }
+            if (this._demand.brakeUds) {
+                exclusive(() => probeDscOnce(), false).catch(() => {});
+            }
         }
 
         const isEnabled = () => !this.ctx.settings || this.ctx.settings.get('enabled') !== false;

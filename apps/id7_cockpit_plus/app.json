@@ -2,7 +2,7 @@
   "id": "id7_cockpit_plus",
   "title": "Cockpit+",
   "description": "Cockpit+ for BMW iDrive 7 (KOMBI4 + HUD): calibrated KOMBI4 bezel SDF FullView with 340/7 halo & custom fade width, symmetric Center Small Map (0x203), Pure Stock 0x100+0x200 mode, smooth BC card cycling, raised 5AU turn card & ETA pill, and bold HUD navigation",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "autostart": true,
   "license": "GPL-3.0-only",
   "vendor": "idrive7-cockpit-plus",
@@ -28,7 +28,7 @@
   "iconGlyph": "id7_cockpit_plus",
   "mguHmi": ["ID7"],
   "requires": {
-    "cluster-render": "2.9.16",
+    "cluster-render": "2.9.17",
     "waze-on-cluster": "2.9.7",
     "cockpit-fullview": "1.1.4"
   },
@@ -1020,7 +1020,8 @@
       "key": "smartAlerts",
       "label": "Smart anomaly alerts (TPMS / 12V / Gearbox)",
       "type": "bool",
-      "default": true
+      "default": false,
+      "reset": 1
     },
     {
       "key": "unitSystem",
@@ -1796,6 +1797,40 @@
       ]
     },
     {
+      "key": "bottomFuelNudgeX",
+      "label": "Real-time fuel X offset",
+      "type": "number",
+      "unit": "px",
+      "default": 0,
+      "steps": [
+        -200,
+        -100,
+        -40,
+        -10,
+        0,
+        10,
+        40,
+        100,
+        200
+      ]
+    },
+    {
+      "key": "bottomFuelNudgeY",
+      "label": "Real-time fuel Y offset",
+      "type": "number",
+      "unit": "px",
+      "default": 0,
+      "steps": [
+        -200,
+        -100,
+        -40,
+        -10,
+        0,
+        10,
+        20
+      ]
+    },
+    {
       "key": "posTarget",
       "label": "Widget to adjust",
       "type": "choice",
@@ -1820,6 +1855,10 @@
         [
           "gear_d",
           "Gear display"
+        ],
+        [
+          "bottom_fuel",
+          "Real-time fuel readout"
         ],
         [
           "cluster_all",

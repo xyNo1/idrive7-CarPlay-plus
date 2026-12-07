@@ -408,5 +408,8 @@
   "Sport (YouSheBiaoTiHei)": "运动字体 (优设标题黑)",
   "Digital 7-Segment Italic": "斜体数字 (仪表)",
   "Gear display": "当前档位显示",
+  "Real-time fuel readout": "实时油耗显示",
+  "Real-time fuel X offset": "实时油耗水平偏移",
+  "Real-time fuel Y offset": "实时油耗垂直偏移",
   "TRIP AVG": "行程平均能耗"
 }

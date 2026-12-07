@@ -1955,7 +1955,26 @@ function inBox(x, y, box) {
         assert.strictEqual(watched['de.bmw.infotainment.climate.Climate2'], 1);
         assert.strictEqual(watched['de.bmw.infotainment.climate.climatemaster.ClimateMaster'], 1);
 
+        // Leak fix 1: widgetMedia=false while widgetTrip=true MUST shut down HmiMediaState & CarPlayMedia (BC stalk is separate)
+        settingsValues.widgetMedia = false;
+        settingsValues.widgetTrip = true;
+        demandHub.syncDemand(settingsValues, { diagVisible: false });
+        await new Promise((res) => setTimeout(res, 25));
+        assert.strictEqual(demandHub.activeWatchers().media, false, 'media watcher must shut down when widgetMedia=false even with widgetTrip=true');
+        assert.strictEqual(shutdownCounts['de.bmw.infotainment.hmi.hmimediastate.HmiMediaState'], 1, 'HmiMediaState proxy must be shut down when widgetMedia=false');
+
+        // Leak fix 2: displayTarget=cluster MUST shut down GuidanceRenderedContent and disable HUD status file polling
+        settingsValues.displayTarget = 'cluster';
+        settingsValues.clusterSlotMode = 'fullview';
+        settingsValues.clusterTurnCard = true;
+        demandHub.syncDemand(settingsValues, { diagVisible: false });
+        await new Promise((res) => setTimeout(res, 25));
+        assert.strictEqual(demandHub.activeWatchers().nav, true, 'cluster nav must remain active');
+        assert.strictEqual(demandHub.navTracker._hudEnabled, false, 'navTracker HUD mode must be disabled in cluster-only mode');
+        assert.strictEqual(shutdownCounts['de.bmw.infotainment.navigation.guiding.GuidanceRenderedContent'], 1, 'GuidanceRenderedContent must shut down in cluster-only mode');
+
         // Turn OFF hudHeadway, cabinTempDisplay, and right-wing widgets -> proxies MUST shut down!
+        settingsValues.displayTarget = 'both';
         settingsValues.hudHeadway = 'off';
         settingsValues.cabinTempDisplay = false;
         settingsValues.widgetMedia = false;
@@ -1966,10 +1985,11 @@ function inBox(x, y, box) {
         assert.strictEqual(demandHub.activeWatchers().climate, false);
         assert.strictEqual(demandHub.activeWatchers().climateMaster, false);
         assert.strictEqual(demandHub.activeWatchers().media, false);
+        assert.strictEqual(demandHub.navTracker._hudEnabled, true, 'navTracker HUD mode must re-enable when displayTarget=both');
         assert.strictEqual(shutdownCounts['de.bmw.dass.GapVehicleAhead'], 1, 'GapVehicleAhead proxy must be shut down when hudHeadway=off');
         assert.strictEqual(shutdownCounts['de.bmw.infotainment.climate.Climate2'], 1, 'Climate2 proxy must be shut down when cabinTempDisplay=false');
         assert.strictEqual(shutdownCounts['de.bmw.infotainment.climate.climatemaster.ClimateMaster'], 1, 'ClimateMaster proxy must be shut down when cabinTempDisplay=false');
-        assert.strictEqual(shutdownCounts['de.bmw.infotainment.hmi.hmimediastate.HmiMediaState'], 1, 'HmiMediaState proxy must be shut down when right widgets are off');
+        assert.strictEqual(shutdownCounts['de.bmw.infotainment.hmi.hmimediastate.HmiMediaState'], 1, 'HmiMediaState proxy must stay shut down');
 
         // Re-enabling hudHeadway & cabinTempDisplay cleanly re-subscribes
         settingsValues.hudHeadway = 'compact';
@@ -3291,7 +3311,7 @@ function inBox(x, y, box) {
         assert.strictEqual(appSpec.id, 'id7_cockpit_plus');
         assert.strictEqual(appSpec.title, 'Cockpit+');
         assert.strictEqual(appSpec.loggingId, 'OA7C');
-        assert.strictEqual(appSpec.requires && appSpec.requires['cluster-render'], '2.9.16');
+        assert.strictEqual(appSpec.requires && appSpec.requires['cluster-render'], '2.9.17');
         assert.strictEqual(appSpec.requires && appSpec.requires['waze-on-cluster'], '2.9.7');
         assert.strictEqual(appSpec.requires && appSpec.requires['cockpit-fullview'], '1.1.4');
         assert(!appSpec.npmFiles, 'jpeg_decoder.js must be bundled directly without npmFiles');

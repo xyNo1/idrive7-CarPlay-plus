@@ -405,6 +405,55 @@ function inspectClusterSlotConfig(confDir) {
  */
 function changes(was, now, w, h) {
     if (!was || was.length !== now.length) return { x: 0, y: 0, w, h };
+    // Zero-allocation 32-bit pixel scan when both buffers are 4-byte aligned (always true for Canvas & Buffer.from)
+    if ((was.byteOffset & 3) === 0 && (now.byteOffset & 3) === 0) {
+        const w32 = new Uint32Array(was.buffer, was.byteOffset, was.byteLength >>> 2);
+        const n32 = new Uint32Array(now.buffer, now.byteOffset, now.byteLength >>> 2);
+        let top = 0;
+        let foundTop = false;
+        for (; top < h; top++) {
+            const base = top * w;
+            for (let x = 0; x < w; x++) {
+                if (n32[base + x] !== w32[base + x]) {
+                    foundTop = true;
+                    break;
+                }
+            }
+            if (foundTop) break;
+        }
+        if (!foundTop) return null;
+        let bot = h - 1;
+        for (; bot > top; bot--) {
+            const base = bot * w;
+            let diff = false;
+            for (let x = 0; x < w; x++) {
+                if (n32[base + x] !== w32[base + x]) {
+                    diff = true;
+                    break;
+                }
+            }
+            if (diff) break;
+        }
+        let left = w, right = -1;
+        for (let y = top; y <= bot; y++) {
+            const base = y * w;
+            for (let x = 0; x < left; x++) {
+                if (n32[base + x] !== w32[base + x]) {
+                    left = x;
+                    break;
+                }
+            }
+            for (let x = w - 1; x > right && x >= left; x--) {
+                if (n32[base + x] !== w32[base + x]) {
+                    right = x;
+                    break;
+                }
+            }
+            if (left === 0 && right === w - 1) break;
+        }
+        if (right < left) return null;
+        return { x: left, y: top, w: right - left + 1, h: bot - top + 1 };
+    }
     const row = w * 4;
     let top = 0;
     while (top < h && Buffer.compare(now.subarray(top * row, (top + 1) * row), was.subarray(top * row, (top + 1) * row)) === 0) top++;
@@ -445,47 +494,35 @@ function packRect(buf, iw, r) {
 
 function drawTextOutline(cv, str, x, y, size, color, opts) {
     const o = Object.assign({ literal: true }, opts || {});
-    const r = size >= 26 ? 2 : 1;
-    cv.text(str, x - r, y, size, COL.outline, o);
-    cv.text(str, x + r, y, size, COL.outline, o);
-    cv.text(str, x, y - r, size, COL.outline, o);
-    cv.text(str, x, y + r, size, COL.outline, o);
-    cv.text(str, x - 1, y - 1, size, COL.outline, o);
-    cv.text(str, x + 1, y - 1, size, COL.outline, o);
-    cv.text(str, x - 1, y + 1, size, COL.outline, o);
-    cv.text(str, x + 1, y + 1, size, COL.outline, o);
-    return cv.text(str, x, y, size, color, o);
-}
-
-/**
- * Razor-sharp OEM text over darkened media vignette: clean 1px drop shadow instead of heavy ±2px
- * 8-way outline so fine BMW glyphs and complex CJK Kanji/Hanzi stay crisp and un-choked.
- */
-function drawTextBoldShadow(cv, str, x, y, size, color, opts) {
-    const o = Object.assign({ literal: true }, opts || {});
-    const large = size >= 26;
-    const shFar = [0, 2, 6, large ? 190 : 165];
-    const shNear = [0, 2, 6, large ? 245 : 235];
-    if (large) {
-        cv.text(str, x + 3, y + 4, size, shFar, o);
-        cv.text(str, x + 2, y + 3, size, shNear, o);
-        cv.text(str, x + 1, y + 2, size, shNear, o);
+    if (size >= 26) {
+        cv.text(str, x + 2, y + 2, size, COL.outline, o);
         cv.text(str, x - 2, y, size, COL.outline, o);
         cv.text(str, x + 2, y, size, COL.outline, o);
         cv.text(str, x, y - 2, size, COL.outline, o);
         cv.text(str, x, y + 2, size, COL.outline, o);
     } else {
-        cv.text(str, x + 2, y + 3, size, shFar, o);
-        cv.text(str, x + 1, y + 2, size, shNear, o);
         cv.text(str, x - 1, y, size, COL.outline, o);
         cv.text(str, x + 1, y, size, COL.outline, o);
         cv.text(str, x, y - 1, size, COL.outline, o);
         cv.text(str, x, y + 1, size, COL.outline, o);
     }
-    cv.text(str, x - 1, y - 1, size, COL.outline, o);
-    cv.text(str, x + 1, y - 1, size, COL.outline, o);
-    cv.text(str, x - 1, y + 1, size, COL.outline, o);
-    cv.text(str, x + 1, y + 1, size, COL.outline, o);
+    return cv.text(str, x, y, size, color, o);
+}
+
+/**
+ * Razor-sharp OEM text over darkened media vignette: streamlined 1-pass drop shadow + 4-way outline
+ * (cuts glyph rasterization CPU in half while keeping crisp legibility for CJK & Latin).
+ */
+function drawTextBoldShadow(cv, str, x, y, size, color, opts) {
+    const o = Object.assign({ literal: true }, opts || {});
+    const large = size >= 26;
+    const shFar = [0, 2, 6, large ? 195 : 170];
+    const r = large ? 2 : 1;
+    cv.text(str, x + (large ? 3 : 2), y + (large ? 4 : 3), size, shFar, o);
+    cv.text(str, x - r, y, size, COL.outline, o);
+    cv.text(str, x + r, y, size, COL.outline, o);
+    cv.text(str, x, y - r, size, COL.outline, o);
+    cv.text(str, x, y + r, size, COL.outline, o);
     return cv.text(str, x, y, size, color, o);
 }
 
@@ -514,34 +551,75 @@ function fitTextLine(cv, str, maxW, sizes, fontName) {
     return { text: cps.join('').trim() + '...', size: minSz };
 }
 
+const RADIAL_GLOW_ALPHA_CACHE = Object.create(null);
+
+function getRadialGlowAlpha(radius, peakAlpha) {
+    const r = Math.max(1, Math.round(radius));
+    const pa = Math.max(1, Math.min(255, Math.round(peakAlpha)));
+    const key = r + '|' + pa;
+    let lut = RADIAL_GLOW_ALPHA_CACHE[key];
+    if (lut) return lut;
+    const span = r * 2 + 1;
+    lut = new Uint8Array(span * span);
+    const invR = 1 / r;
+    for (let dy = -r; dy <= r; dy++) {
+        const ny = dy * invR;
+        const ny2 = ny * ny;
+        if (ny2 >= 1) continue;
+        const row = (dy + r) * span;
+        for (let dx = -r; dx <= r; dx++) {
+            const nx = dx * invR;
+            const d2 = nx * nx + ny2;
+            if (d2 >= 1) continue;
+            const fall = 1 - d2;
+            const a = Math.round(pa * fall * fall);
+            if (a > 0) lut[row + (dx + r)] = a;
+        }
+    }
+    RADIAL_GLOW_ALPHA_CACHE[key] = lut;
+    return lut;
+}
+
 function paintRadialGlow(cv, cx, cy, radius, rgb, peakAlpha) {
     const r0 = rgb && typeof rgb[0] === 'number' ? rgb[0] : 56;
     const g0 = rgb && typeof rgb[1] === 'number' ? rgb[1] : 178;
     const b0 = rgb && typeof rgb[2] === 'number' ? rgb[2] : 246;
-    const x0 = Math.max(0, Math.floor(cx - radius));
-    const x1 = Math.min(cv.w - 1, Math.ceil(cx + radius));
-    const y0 = Math.max(0, Math.floor(cy - radius));
-    const y1 = Math.min(cv.h - 1, Math.ceil(cy + radius));
-    const invR = 1 / Math.max(1, radius);
+    const rad = Math.max(1, Math.round(radius));
+    const icx = Math.round(cx);
+    const icy = Math.round(cy);
+    const x0 = Math.max(0, icx - rad);
+    const x1 = Math.min(cv.w - 1, icx + rad);
+    const y0 = Math.max(0, icy - rad);
+    const y1 = Math.min(cv.h - 1, icy + rad);
+    const span = rad * 2 + 1;
+    const lut = getRadialGlowAlpha(rad, peakAlpha);
     const d = cv.d;
     for (let y = y0; y <= y1; y++) {
-        const dy = (y - cy) * invR;
-        const dy2 = dy * dy;
-        if (dy2 >= 1) continue;
-        const rowOff = y * cv.w;
+        const lutRow = (y - icy + rad) * span;
+        const dstRow = y * cv.w;
         for (let x = x0; x <= x1; x++) {
-            const dx = (x - cx) * invR;
-            const d2 = dx * dx + dy2;
-            if (d2 >= 1) continue;
-            const fall = 1 - d2;
-            const a = Math.round(peakAlpha * fall * fall);
-            if (a <= 0) continue;
-            const o = (rowOff + x) * 4;
+            const a = lut[lutRow + (x - icx + rad)];
+            if (a === 0) continue;
+            const o = (dstRow + x) * 4;
             d[o] = r0;
             d[o + 1] = g0;
             d[o + 2] = b0;
             d[o + 3] = a;
         }
+    }
+}
+
+function clearSubRect(cv, x, y, w, h) {
+    const x0 = Math.max(0, x | 0);
+    const y0 = Math.max(0, y | 0);
+    const x1 = Math.min(cv.w, x0 + (w | 0));
+    const y1 = Math.min(cv.h, y0 + (h | 0));
+    if (x1 <= x0 || y1 <= y0) return;
+    const stride = cv.w * 4;
+    const rowBytes = (x1 - x0) * 4;
+    for (let py = y0; py < y1; py++) {
+        const start = py * stride + x0 * 4;
+        cv.d.fill(0, start, start + rowBytes);
     }
 }
 
@@ -1627,12 +1705,18 @@ class OverlayRenderer {
                 this._bottomFuelArmed = true;
             }
             if (showBottomFuel && hero && !isParked && this._bottomFuelArmed) {
-                const bfRect = {
-                    x: clamp(BOTTOM_FUEL_BASE.x + cx, 460, 492),
-                    y: clamp(BOTTOM_FUEL_BASE.y + cy, 640, 654),
-                    w: BOTTOM_FUEL_BASE.w,
-                    h: BOTTOM_FUEL_BASE.h,
-                };
+                const bfNx = clamp(Number(s.bottomFuelNudgeX) || 0, -360, 900);
+                const bfNy = clamp(Number(s.bottomFuelNudgeY) || 0, -560, 20);
+                const bfRect = resolveWidgetRect(layoutState, 'bottom_fuel', BOTTOM_FUEL_BASE, cx + bfNx, cy + bfNy, {
+                    minX: bfNx !== 0 ? 100 : 460,
+                    maxX: bfNx !== 0 ? (1760 - BOTTOM_FUEL_BASE.w) : 492,
+                    minY: bfNy !== 0 ? 80 : 640,
+                    maxY: bfNy !== 0 ? (720 - BOTTOM_FUEL_BASE.h) : 654,
+                });
+                // Guard KOMBI4 GEAR_WIN (x=1380..1460, y>=646) if user drags bottom_fuel far right along the bottom bar
+                if (bfRect.y + bfRect.h > 646 && bfRect.x < 1461 && bfRect.x + bfRect.w > 1378) {
+                    bfRect.x = Math.max(100, 1378 - bfRect.w);
+                }
                 const lBf = this._ensureOrLocal('bottom_fuel', Object.assign({ target: 'panel', visible: true, z: 12 }, bfRect));
                 const bfVal = String(hero.value !== undefined ? hero.value : '--');
                 const bfUnit = hero.unit ? String(hero.unit) : '';
@@ -2002,6 +2086,7 @@ class OverlayRenderer {
                     h: RIGHT_WIDGET_BASE.h,
                 };
                 const lRw = this._ensureOrLocal('right_widget', Object.assign({ target: 'panel', visible: true, z: 11 }, rwRect));
+                const sameRwPage = Boolean(lRw._lastPage === rightWidgetPage && lRw.prevBuf);
                 if (rightWidgetPage === 'charging') {
                     const hvVKey = (typeof t.hvVolts === 'number' && isFinite(t.hvVolts)) ? Math.round(t.hvVolts) : -1;
                     const battTKey = (typeof t.battTempC === 'number' && isFinite(t.battTempC)) ? Math.round(t.battTempC) : -99;
@@ -2016,9 +2101,11 @@ class OverlayRenderer {
                     ].join('|');
                     if (rwKey !== this.lastRightWidgetKey || !lRw.prevBuf) {
                         lRw.cv._mediaStaticSig = '';
-                        this._paintRightCharging(lRw.cv, chg, t, units);
+                        const subDirty = this._paintRightCharging(lRw.cv, chg, t, units, sameRwPage);
                         this.lastRightWidgetKey = rwKey;
+                        lRw._lastPage = 'charging';
                         lRw._dirty = true;
+                        lRw._dirtyRect = sameRwPage ? subDirty : null;
                     }
                 } else if (rightWidgetPage === 'media') {
                     const remKey = media && typeof media.remainSec === 'number' ? Math.ceil(media.remainSec) : -1;
@@ -2035,8 +2122,9 @@ class OverlayRenderer {
                     if (rwKey !== this.lastRightWidgetKey || !lRw.prevBuf) {
                         const subDirty = this._paintRightMedia(lRw.cv, media, titleInfo, rwRect.x, rwRect.y, showMediaBackdrop);
                         this.lastRightWidgetKey = rwKey;
+                        lRw._lastPage = 'media';
                         lRw._dirty = true;
-                        lRw._dirtyRect = lRw.prevBuf ? subDirty : null;
+                        lRw._dirtyRect = sameRwPage ? subDirty : null;
                     }
                     this._lastMediaCtx = { rwRect, showMediaBackdrop, page: rightWidgetPage, panelAllowed: true };
                 } else if (rightWidgetPage === 'tpms') {
@@ -2057,9 +2145,11 @@ class OverlayRenderer {
                     ].join('|');
                     if (rwKey !== this.lastRightWidgetKey || !lRw.prevBuf) {
                         lRw.cv._mediaStaticSig = '';
-                        this._paintRightTpmsAlerts(lRw.cv, t, rawAlert, units);
+                        const subDirty = this._paintRightTpmsAlerts(lRw.cv, t, rawAlert, units, sameRwPage);
                         this.lastRightWidgetKey = rwKey;
+                        lRw._lastPage = 'tpms';
                         lRw._dirty = true;
+                        lRw._dirtyRect = sameRwPage ? subDirty : null;
                     }
                 } else {
                     const tripAvgL100 = (typeof t.bcFuelLPer100km === 'number' && isFinite(t.bcFuelLPer100km) && t.bcFuelLPer100km > 0)
@@ -2078,9 +2168,11 @@ class OverlayRenderer {
                     ].join('|');
                     if (rwKey !== this.lastRightWidgetKey || !lRw.prevBuf) {
                         lRw.cv._mediaStaticSig = '';
-                        this._paintRightTrip(lRw.cv, t, hero, profile, units, eff);
+                        const subDirty = this._paintRightTrip(lRw.cv, t, hero, profile, units, eff, sameRwPage);
                         this.lastRightWidgetKey = rwKey;
+                        lRw._lastPage = 'trip';
                         lRw._dirty = true;
+                        lRw._dirtyRect = sameRwPage ? subDirty : null;
                     }
                 }
                 this._setVisible('right_widget', true);
@@ -2680,8 +2772,13 @@ class OverlayRenderer {
     /**
      * Right-Wing Trip & Powertrain Summary Widget (centered identically at world x=1438, BC-cycled):
      */
-    _paintRightTrip(cv, t, hero, profile, units, eff) {
-        cv.clear(COL.clear);
+    _paintRightTrip(cv, t, hero, profile, units, eff, partialClear) {
+        const dirtyBox = { x: 32, y: 92, w: Math.min(cv.w - 32, 336), h: Math.min(cv.h - 92, 312) };
+        if (partialClear) {
+            clearSubRect(cv, dirtyBox.x, dirtyBox.y, dirtyBox.w, dirtyBox.h);
+        } else {
+            cv.clear(COL.clear);
+        }
         const midX = 194;
         const leftX = 48;
         const rightX = 340;
@@ -2776,6 +2873,7 @@ class OverlayRenderer {
         const v12Col = (hasSoc12 && t.soc12 < 40) ? COL.red : (v12Low ? COL.amber : COL.white);
         drawTextBoldShadow(cv, tr('12V AUX'), rightX, 340, 15, COL.tagBlue, { font: 'bold', align: 'right' });
         drawTextBoldShadow(cv, v12Str, rightX, 374, (hasV12 && hasSoc12) ? 23 : 28, v12Col, { font: (hasV12 && hasSoc12) ? 'bold' : 'num', align: 'right' });
+        return dirtyBox;
     }
 
     /**
@@ -2785,8 +2883,13 @@ class OverlayRenderer {
      *     4-wheel TPMS diagram (for tire alerts) OR large hero metric + explanation + advice (for Gearbox / 12V),
      *     plus `'Press BC to dismiss'`.
      */
-    _paintRightTpmsAlerts(cv, t, alertObj, units) {
-        cv.clear(COL.clear);
+    _paintRightTpmsAlerts(cv, t, alertObj, units, partialClear) {
+        const dirtyBox = { x: 18, y: 62, w: Math.min(cv.w - 18, 364), h: Math.min(cv.h - 62, 368) };
+        if (partialClear) {
+            clearSubRect(cv, dirtyBox.x, dirtyBox.y, dirtyBox.w, dirtyBox.h);
+        } else {
+            cv.clear(COL.clear);
+        }
         const midX = 198;
         const leftX = 42;
         const rightX = 354;
@@ -2887,7 +2990,7 @@ class OverlayRenderer {
             if (!anyLive) {
                 drawTextBoldShadow(cv, tr('Updates once rolling'), midX, 396, 17, COL.tagGray, { font: 'label', align: 'center' });
             }
-            return;
+            return dirtyBox;
         }
 
         // 2. DETAILED ANOMALY ALERT VIEW (auto-switched on alert or preview)
@@ -2914,7 +3017,7 @@ class OverlayRenderer {
                 drawTextBoldShadow(cv, dFit.text, midX, 366, dFit.size, aCol, { font: 'bold', align: 'center' });
             }
             drawTextBoldShadow(cv, tr('Press BC to dismiss'), midX, 398, 17, COL.tagGray, { font: 'label', align: 'center' });
-            return;
+            return dirtyBox;
         }
 
         // Non-TPMS Detailed Alert (Gearbox Oil Hot/Critical, 12V Battery Low/Critical)
@@ -2950,6 +3053,7 @@ class OverlayRenderer {
         }
 
         drawTextBoldShadow(cv, tr('Press BC to dismiss'), midX, 408, 17, COL.tagGray, { font: 'label', align: 'center' });
+        return dirtyBox;
     }
 
     /**
@@ -2959,8 +3063,13 @@ class OverlayRenderer {
      *   - Keeps only live non-redundant HV sensors (`HV PACK` V + `BATT TEMP`) below a subtle divider (`ry <= 402`,
      *     world `y <= 490`, leaving 60px clearance above BMW's stock `19 mi  21 mi` range text at `world y = 550`).
      */
-    _paintRightCharging(cv, chg, t, units) {
-        cv.clear(COL.clear);
+    _paintRightCharging(cv, chg, t, units, partialClear) {
+        const dirtyBox = { x: 30, y: 56, w: Math.min(cv.w - 30, 356), h: Math.min(cv.h - 56, 360) };
+        if (partialClear) {
+            clearSubRect(cv, dirtyBox.x, dirtyBox.y, dirtyBox.w, dirtyBox.h);
+        } else {
+            cv.clear(COL.clear);
+        }
         const c = chg || {};
         const midX = 206;
         const leftX = 52;
@@ -3000,7 +3109,7 @@ class OverlayRenderer {
             drawTextBoldShadow(cv, tr('EST. FINISH'), midX, 178, 20, COL.tagGray, { font: 'bold', align: 'center' });
             drawTextBoldShadow(cv, finStr, midX, 280, 104, COL.white, { font: 'num', align: 'center' });
             drawTextBoldShadow(cv, remLabel, midX, 334, 36, COL.icyBlue, { font: 'bold', align: 'center' });
-            return;
+            return dirtyBox;
         }
 
         drawTextBoldShadow(cv, tr('EST. FINISH'), midX, 156, 18, COL.tagGray, { font: 'bold', align: 'center' });
@@ -3019,6 +3128,7 @@ class OverlayRenderer {
             drawTextBoldShadow(cv, cards[1].label, rightX, 356, 17, COL.tagBlue, { font: 'bold', align: 'right' });
             drawTextBoldShadow(cv, cards[1].val, rightX, 398, 34, cards[1].col, { font: 'num', align: 'right' });
         }
+        return dirtyBox;
     }
 
     /**

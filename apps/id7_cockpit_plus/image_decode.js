@@ -293,29 +293,31 @@ function buildStockBackdrop(cover, cw, ch, opts) {
     const srcRgba = cover.d;
     const blurred = Buffer.allocUnsafe(s * sh * 3);
 
-    // 1-pass 3x3 smoothing keeps bold shapes & colors recognizable like BMW's stock wing backdrop
+    // 1-pass 3x3 smoothing (unrolled, zero temporary arrays to eliminate GC spikes on track change)
+    const inv9 = 1 / 9;
     for (let y = 0; y < sh; y++) {
-        const ym = y > 0 ? y - 1 : 0;
-        const yp = y + 1 < sh ? y + 1 : sh - 1;
-        const rows = [ym, y, yp];
+        const rowM = (y > 0 ? y - 1 : 0) * s;
+        const row0 = y * s;
+        const rowP = (y + 1 < sh ? y + 1 : sh - 1) * s;
         for (let x = 0; x < s; x++) {
             const xm = x > 0 ? x - 1 : 0;
             const xp = x + 1 < s ? x + 1 : s - 1;
-            const cols = [xm, x, xp];
-            let r = 0, g = 0, b = 0;
-            for (let ry = 0; ry < 3; ry++) {
-                const rowOff = rows[ry] * s;
-                for (let cx0 = 0; cx0 < 3; cx0++) {
-                    const so = (rowOff + cols[cx0]) * 4;
-                    r += srcRgba[so];
-                    g += srcRgba[so + 1];
-                    b += srcRgba[so + 2];
-                }
-            }
-            const dstOff = (y * s + x) * 3;
-            blurred[dstOff] = Math.round(r / 9);
-            blurred[dstOff + 1] = Math.round(g / 9);
-            blurred[dstOff + 2] = Math.round(b / 9);
+            const o00 = (rowM + xm) * 4, o01 = (rowM + x) * 4, o02 = (rowM + xp) * 4;
+            const o10 = (row0 + xm) * 4, o11 = (row0 + x) * 4, o12 = (row0 + xp) * 4;
+            const o20 = (rowP + xm) * 4, o21 = (rowP + x) * 4, o22 = (rowP + xp) * 4;
+            const r = srcRgba[o00] + srcRgba[o01] + srcRgba[o02] +
+                srcRgba[o10] + srcRgba[o11] + srcRgba[o12] +
+                srcRgba[o20] + srcRgba[o21] + srcRgba[o22];
+            const g = srcRgba[o00 + 1] + srcRgba[o01 + 1] + srcRgba[o02 + 1] +
+                srcRgba[o10 + 1] + srcRgba[o11 + 1] + srcRgba[o12 + 1] +
+                srcRgba[o20 + 1] + srcRgba[o21 + 1] + srcRgba[o22 + 1];
+            const b = srcRgba[o00 + 2] + srcRgba[o01 + 2] + srcRgba[o02 + 2] +
+                srcRgba[o10 + 2] + srcRgba[o11 + 2] + srcRgba[o12 + 2] +
+                srcRgba[o20 + 2] + srcRgba[o21 + 2] + srcRgba[o22 + 2];
+            const dstOff = (row0 + x) * 3;
+            blurred[dstOff] = Math.round(r * inv9);
+            blurred[dstOff + 1] = Math.round(g * inv9);
+            blurred[dstOff + 2] = Math.round(b * inv9);
         }
     }
 
@@ -328,13 +330,17 @@ function buildStockBackdrop(cover, cw, ch, opts) {
     const srcSpanX = (s - 1) / artW;
     const srcSpanY = (sh - 1) / artH;
     const peakArtAlpha = 98;
-    const rxVig = 124;
-    const ryVig = 148;
+    const invRxVig = 1 / 124;
+    const invRyVig = 1 / 148;
+    // Precompute column-invariant topY(wx) once instead of calling pwl() ch times per column
+    const topYLut = new Float32Array(cw);
+    for (let x = 0; x < cw; x++) topYLut[x] = pwl(WING_TOP_Y, ox + x);
 
     for (let y = 0; y < ch; y++) {
         const wy = oy + y;
         const rowOut = y * cw;
-        const vdy = (y - vy) / ryVig;
+        const vdy = (y - vy) * invRyVig;
+        const vdy2 = vdy * vdy;
 
         const inYBand = wy >= 91 && wy <= WING_BOTTOM_Y;
         const botAa = inYBand ? smoothstep(WING_BOTTOM_Y, WING_BOTTOM_Y - 3, wy) : 0;
@@ -343,12 +349,21 @@ function buildStockBackdrop(cover, cw, ch, opts) {
         const innerFadeLo = innerX - 1.5;
         const innerFadeHi = innerX + 2.0;
 
+        // Precompute row-invariant sy interpolation factors once per scanline
+        const sy = Math.max(0, Math.min(sh - 1, (wy - artY0World) * srcSpanY));
+        const iy0 = Math.floor(sy);
+        const iy1 = iy0 + 1 < sh ? iy0 + 1 : sh - 1;
+        const fy = sy - iy0;
+        const oneMinusFy = 1 - fy;
+        const blurRow0 = iy0 * s;
+        const blurRow1 = iy1 * s;
+
         for (let x = 0; x < cw; x++) {
             const wx = ox + x;
 
             let artR = 0, artG = 0, artB = 0, artA = 0;
             if (inYBand && wx >= innerFadeLo && wx <= outerX) {
-                const topY = pwl(WING_TOP_Y, wx);
+                const topY = topYLut[x];
                 if (wy >= topY) {
                     const topAa = smoothstep(topY, topY + 3, wy);
                     const rightAa = smoothstep(outerX, outerX - 3, wx);
@@ -356,22 +371,19 @@ function buildStockBackdrop(cover, cw, ch, opts) {
                     const mask = topAa * botAa * rightAa * innerFade;
                     if (mask > 0.005) {
                         const sx = Math.max(0, Math.min(s - 1, (wx - artX0World) * srcSpanX));
-                        const sy = Math.max(0, Math.min(sh - 1, (wy - artY0World) * srcSpanY));
                         const ix0 = Math.floor(sx);
-                        const iy0 = Math.floor(sy);
-                        const ix1 = Math.min(s - 1, ix0 + 1);
-                        const iy1 = Math.min(sh - 1, iy0 + 1);
+                        const ix1 = ix0 + 1 < s ? ix0 + 1 : s - 1;
                         const fx = sx - ix0;
-                        const fy = sy - iy0;
+                        const oneMinusFx = 1 - fx;
 
-                        const o00 = (iy0 * s + ix0) * 3;
-                        const o10 = (iy0 * s + ix1) * 3;
-                        const o01 = (iy1 * s + ix0) * 3;
-                        const o11 = (iy1 * s + ix1) * 3;
+                        const o00 = (blurRow0 + ix0) * 3;
+                        const o10 = (blurRow0 + ix1) * 3;
+                        const o01 = (blurRow1 + ix0) * 3;
+                        const o11 = (blurRow1 + ix1) * 3;
 
-                        const w00 = (1 - fx) * (1 - fy);
-                        const w10 = fx * (1 - fy);
-                        const w01 = (1 - fx) * fy;
+                        const w00 = oneMinusFx * oneMinusFy;
+                        const w10 = fx * oneMinusFy;
+                        const w01 = oneMinusFx * fy;
                         const w11 = fx * fy;
 
                         artR = blurred[o00] * w00 + blurred[o10] * w10 + blurred[o01] * w01 + blurred[o11] * w11;
@@ -382,10 +394,15 @@ function buildStockBackdrop(cover, cw, ch, opts) {
                 }
             }
 
-            // Compact local dark shadow behind foreground cover, title, artist, and bar ONLY (never darkens outer wing edges!)
-            const vdx = (x - vx) / rxVig;
-            const vDist = Math.sqrt(vdx * vdx + vdy * vdy);
-            const vigFade = (vDist < 1 && wx >= 1276) ? smoothstep(1.0, 0.25, vDist) : 0;
+            // Compact local dark shadow behind foreground cover, title, artist, and bar ONLY (squared-distance guard avoids ~80% of Math.sqrt calls)
+            let vigFade = 0;
+            if (vdy2 < 1 && wx >= 1276) {
+                const vdx = (x - vx) * invRxVig;
+                const vDist2 = vdx * vdx + vdy2;
+                if (vDist2 < 1) {
+                    vigFade = smoothstep(1.0, 0.25, Math.sqrt(vDist2));
+                }
+            }
 
             if (artA <= 0.5 && vigFade <= 0.005) continue;
 
