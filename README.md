@@ -54,7 +54,7 @@
 1. 让车机连接手机热点或 Wi-Fi，打开车机 **MGU Store → Sources（软件源）**。
 2. 选择 **Releases** 类型添加仓库源：
    ```text
-   Hyperionism/idrive7-cockpit-plus
+   xyNo1/idrive7-cockpit-plus
    ```
 3. 刷新后安装 **`Cockpit+ 驾驶舱增强`（`id7_cockpit_plus`）**，商店会自动按依赖安装 `cluster-render`、`waze-on-cluster` 与 `cockpit-fullview`。
 4. 再安装 **`Maps on cluster`（`robertn_waze_cluster`）** 以管理 CarPlay / Android Auto 投屏补丁。
