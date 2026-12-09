@@ -149,6 +149,12 @@ function verifyToolPackage(tgzPath) {
       throw new Error(`SHA-256 mismatch for ${tarKey}: expected ${f.sha256}, got ${actualSha}`);
     }
   }
+  for (const u of (comp.units || [])) {
+    const uName = typeof u === 'string' ? u : (u && u.name);
+    if (!uName) continue;
+    const tarKey = `units/${uName}`;
+    if (!entries.has(tarKey)) throw new Error(`Tool archive missing ${tarKey}`);
+  }
   return comp;
 }
 
@@ -165,6 +171,14 @@ function buildToolArchive(py, outTgz) {
       mode: f.mode || '0644',
       sha256: sha256File(filePath)
     };
+  });
+  comp.units = (comp.units || []).map((u) => {
+    const uName = typeof u === 'string' ? u : (u && u.name);
+    const unitPath = path.join(TOOL_DIR, 'units', uName);
+    if (!uName || !fs.existsSync(unitPath)) {
+      throw new Error(`Tool systemd unit missing: ${unitPath}`);
+    }
+    return (u && u.runsInSafeMode === true) ? { name: uName, runsInSafeMode: true } : { name: uName };
   });
 
   const pyScript = [
@@ -190,7 +204,18 @@ function buildToolArchive(py, outTgz) {
     '        fi.mtime = 0',
     '        fi.uid = 0',
     '        fi.gid = 0',
-    '        tf.addfile(fi, io.BytesIO(data))'
+    '        tf.addfile(fi, io.BytesIO(data))',
+    '    for u in comp.get("units", []):',
+    '        uname = u["name"] if isinstance(u, dict) else u',
+    '        src = os.path.join(tool_dir, "units", uname)',
+    '        data = open(src, "rb").read()',
+    '        ui = tarfile.TarInfo("units/" + uname.replace("\\\\", "/"))',
+    '        ui.size = len(data)',
+    '        ui.mode = 0o644',
+    '        ui.mtime = 0',
+    '        ui.uid = 0',
+    '        ui.gid = 0',
+    '        tf.addfile(ui, io.BytesIO(data))'
   ].join('\n');
 
   const res = childProcess.spawnSync(

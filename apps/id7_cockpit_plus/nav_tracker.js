@@ -15,6 +15,7 @@
  */
 
 const fs = require('fs');
+const path = require('path');
 const {
     decodeEvent: baseDecodeEvent,
     metres,
@@ -568,6 +569,50 @@ class NavTracker {
         this._crStatSize = -1;
         this._wStatMtime = -1;
         this._wStatSize = -1;
+        this._statusWatchers = [];
+        this._statusWatchReady = false;
+        this._statusDirty = true;
+    }
+
+    _stopStatusWatch() {
+        for (let i = 0; i < this._statusWatchers.length; i++) {
+            try { this._statusWatchers[i].close(); } catch (e) { /* ignore */ }
+        }
+        this._statusWatchers = [];
+        this._statusWatchReady = false;
+    }
+
+    _startStatusWatch() {
+        if (this._stopped || !this._hudEnabled || this._statusWatchers.length > 0) return;
+        const targets = [
+            { dir: path.dirname(this.crStatusPath), base: path.basename(this.crStatusPath) },
+            { dir: path.dirname(this.wazeStatusPath), base: path.basename(this.wazeStatusPath) },
+        ];
+        const byDir = Object.create(null);
+        for (let i = 0; i < targets.length; i++) {
+            const d = targets[i].dir;
+            if (!byDir[d]) byDir[d] = Object.create(null);
+            byDir[d][targets[i].base] = true;
+        }
+        const dirs = Object.keys(byDir);
+        let okCount = 0;
+        for (let i = 0; i < dirs.length; i++) {
+            const d = dirs[i];
+            const names = byDir[d];
+            try {
+                if (!fs.existsSync(d)) continue;
+                const w = fs.watch(d, (evt, fn) => {
+                    if (!fn || names[fn]) {
+                        this._statusDirty = true;
+                    }
+                });
+                if (w && typeof w.unref === 'function') w.unref();
+                this._statusWatchers.push(w);
+                okCount++;
+            } catch (e) { /* fallback to statSync polling */ }
+        }
+        this._statusWatchReady = okCount === dirs.length && okCount > 0;
+        this._statusDirty = true;
     }
 
     setHudEnabled(enabled) {
@@ -585,9 +630,12 @@ class NavTracker {
             this._wStatMtime = -1;
             this._wStatSize = -1;
             this.lastStatusPoll = 0;
+            this._statusDirty = true;
             this._stopRcWatch();
+            this._stopStatusWatch();
         } else if (!this._stopped && this._startCtx) {
             this._startRcWatch();
+            this._startStatusWatch();
         }
     }
 
@@ -1047,8 +1095,10 @@ class NavTracker {
 
     _pollStatusFiles(nowWallMs) {
         if (!this._hudEnabled) return;
-        if (nowWallMs - this.lastStatusPoll < 500) return;
+        const minInterval = this._statusWatchReady ? (this._statusDirty ? 0 : 5000) : 500;
+        if (nowWallMs - this.lastStatusPoll < minInterval) return;
         this.lastStatusPoll = nowWallMs;
+        this._statusDirty = false;
         try {
             const crStat = fs.statSync(this.crStatusPath);
             if (this._crStatMtime !== crStat.mtimeMs || this._crStatSize !== crStat.size) {
@@ -1264,6 +1314,7 @@ class NavTracker {
         this._queriedConfigs = Object.create(null);
         if (this._hudEnabled) {
             this._startRcWatch();
+            this._startStatusWatch();
         }
 
         let elProxy = null;
@@ -1322,6 +1373,7 @@ class NavTracker {
     stop() {
         this._stopped = true;
         this._stopRcWatch();
+        this._stopStatusWatch();
         this._startCtx = null;
         this._startLog = null;
         if (this._elTimer) {

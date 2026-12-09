@@ -1,0 +1,26 @@
+idrive7-cockpit-plus
+Copyright (C) 2026 Hyperionism & Contributors
+
+This project is free and open-source software licensed under the
+GNU General Public License v3.0 (GPL-3.0-only / GPL-3.0-or-later).
+
+========================================================================
+THIRD-PARTY & UPSTREAM ATTRIBUTION NOTICE
+========================================================================
+
+1. BMW-iD7-CarPlay-Cards-Pro (dashboard_cards.js)
+   - Original Author: Benn
+   - Repository: https://github.com/EMUHUME/BMW-iD7-CarPlay-Cards-Pro
+   - License: GNU General Public License v3.0 (GPL-3.0-or-later)
+   - Bundled as an optional on-demand component in tools/cockpit-fullview/files/dashboard_cards.js
+     with original copyright headers and startup attribution preserved.
+
+2. robertnisipeanu/idrive-apps (cluster-render / waze-on-cluster)
+   - Author: Robert Nisipeanu
+   - License: GPL-3.0-or-later / MPL-2.0
+
+3. cauliflowermossgrape/idrive7-apps (kit runtime & dashboard foundation)
+   - License: MIT
+
+4. chyiz/idrive7-cluster-plus (Cockpit+ foundation)
+   - License: GPL-3.0

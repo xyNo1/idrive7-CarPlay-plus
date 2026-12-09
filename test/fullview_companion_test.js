@@ -159,7 +159,7 @@ function testAppRequiresAndSchema2Catalog() {
   const appJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'apps', 'id7_cockpit_plus', 'app.json'), 'utf8'));
   assert.strictEqual(appJson.requires['cluster-render'], '2.9.18');
   assert.strictEqual(appJson.requires['waze-on-cluster'], '2.9.8');
-  assert.strictEqual(appJson.requires['cockpit-fullview'], '1.1.4');
+  assert.strictEqual(appJson.requires['cockpit-fullview'], '1.2.0');
 
   const dryRes = childProcess.execFileSync(
     process.execPath,
@@ -189,6 +189,8 @@ function testAppRequiresAndSchema2Catalog() {
   const entries = readTarEntries(toolTgz);
   assert.ok(entries.has('component.json'));
   assert.ok(entries.has('files/cockpit_fullview.js'));
+  assert.ok(entries.has('files/dashboard_cards.js'));
+  assert.ok(entries.has('units/cockpit-cards-pro.service'));
 
   const mguStoreMeta = JSON.parse(fs.readFileSync(path.join(ROOT, 'dist', 'mgu-store.json'), 'utf8'));
   assert.ok(mguStoreMeta.apps && mguStoreMeta.apps.id7_cockpit_plus);

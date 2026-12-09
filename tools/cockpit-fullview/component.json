@@ -1,9 +1,9 @@
 {
   "id": "cockpit-fullview",
   "kind": "tool",
-  "version": "1.1.4",
+  "version": "1.2.0",
   "title": "Cockpit+ FullView Companion",
-  "description": "Configures waze-on-cluster for pure 1632x720 FullView CarPlay/AMAP/Baidu map projection alongside Cockpit+ by disabling overlapping C++ speed/guidance/trip pods cleanly and reversibly",
+  "description": "Configures waze-on-cluster for pure 1632x720 FullView CarPlay/AMAP/Baidu map projection alongside Cockpit+, and bundles optional on-demand AMAP/Baidu CarPlay Cards Pro (by Benn, GPL-3.0)",
   "author": "Hyperionism",
   "mguHmi": ["ID7"],
   "uninstallable": true,
@@ -12,10 +12,26 @@
       "path": "cockpit_fullview.js",
       "mode": "0755",
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "path": "dashboard_cards.js",
+      "mode": "0644",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     }
   ],
-  "units": [],
-  "restart": [],
+  "units": [
+    {
+      "name": "cockpit-cards-pro.service"
+    }
+  ],
+  "enable": [
+    {
+      "unit": "cockpit-cards-pro.service",
+      "target": "multi-user.target"
+    }
+  ],
+  "recmgr": ["cockpit-cards-pro"],
+  "restart": ["cockpit-cards-pro.service"],
   "activate": ["node", "cockpit_fullview.js", "activate"],
   "deactivate": ["node", "cockpit_fullview.js", "deactivate"]
 }

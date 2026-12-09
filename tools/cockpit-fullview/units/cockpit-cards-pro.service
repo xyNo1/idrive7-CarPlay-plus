@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Cockpit+ optional on-demand CarPlay dashboard cards service
+# Powered by BMW-iD7-CarPlay-Cards-Pro | Author: Benn (https://github.com/EMUHUME/BMW-iD7-CarPlay-Cards-Pro)
+[Unit]
+Description=Cockpit+ CarPlay AMAP/Baidu Dashboard Cards Pro (on-demand)
+RequiresMountsFor=/var/opt
+After=cluster-render.socket waze-on-cluster.service mgu-deploy-safe-mode.service
+Wants=cluster-render.socket
+BindsTo=waze-on-cluster.service
+ConditionPathExists=|!/var/opt/mgu-deploy/safe-mode
+ConditionPathExists=|/run/mgu-deploy/safe-mode-lifted
+ConditionPathExists=|!/var/opt/mgu-deploy/current/safe_mode.sh
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=hmi_5000
+Group=hmi_5000
+SupplementaryGroups=tm_oap_app
+Environment=COCKPIT_CARDS_CTL=/dev/shm/cockpit-cards-pro.json
+Environment=COCKPIT_CARDS_DAY=/dev/shm/cockpit-cards-day.json
+ExecStart=/usr/bin/node /var/opt/cockpit-fullview/current/dashboard_cards.js --continuous
+Restart=always
+RestartSec=5
+TimeoutStopSec=5s
+LimitCORE=1
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

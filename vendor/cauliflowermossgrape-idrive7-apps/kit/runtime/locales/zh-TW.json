@@ -411,5 +411,10 @@
   "Real-time fuel readout": "即時油耗顯示",
   "Real-time fuel X offset": "即時油耗水平偏移",
   "Real-time fuel Y offset": "即時油耗垂直偏移",
+  "AMAP / Baidu screen-capture cards (Cards Pro)": "高德/百度截屏導航卡 (Cards Pro)",
+  "Frosted glass theme (Day / Night)": "日夜磨砂玻璃主題",
+  "Auto (follow map / clock)": "自動 (跟隨地圖/時間)",
+  "Night (BMW dark glass)": "夜間 (BMW 深藍灰玻璃)",
+  "Day (Apple frosted glass)": "白天 (淺色磨砂玻璃)",
   "TRIP AVG": "行程平均能耗"
 }

@@ -9,6 +9,8 @@
  * Strict Node 8.16.2 (ES2017): no optional chaining, no ??, no dependencies.
  */
 
+const fs = require('fs');
+const path = require('path');
 const mgu = require('./kit/mgu');
 const fontsMod = require('./kit/fonts');
 const { t: tr, getLanguage, setLanguage } = require('./kit/i18n');
@@ -173,6 +175,65 @@ function createBackgroundRuntime(bg) {
     const renderer = new OverlayRenderer({ log, dataDir });
     let prevEnabled = settings.get('enabled') !== false;
 
+    const cardsCtlPath = process.env.COCKPIT_CARDS_CTL || '/dev/shm/cockpit-cards-pro.json';
+    const cardsDayPath = process.env.COCKPIT_CARDS_DAY || '/dev/shm/cockpit-cards-day.json';
+    let lastCardsCtlVal = null;
+    let cardsDayState = { day: null, ts: 0 };
+    let cardsDayWatcher = null;
+    let lastDayPollAt = 0;
+
+    function syncCardsProControl() {
+        const want = Boolean(settings.get('enabled') !== false && settings.get('amapCardsPro'));
+        if (lastCardsCtlVal === want) return;
+        lastCardsCtlVal = want;
+        try {
+            const dir = path.dirname(cardsCtlPath);
+            if (fs.existsSync(dir)) {
+                fs.writeFileSync(cardsCtlPath, JSON.stringify({ enabled: want, ts: Date.now() }));
+            }
+        } catch (e) { /* best effort on tmpfs */ }
+    }
+
+    function refreshCardsDaylight() {
+        try {
+            const raw = JSON.parse(fs.readFileSync(cardsDayPath, 'utf8'));
+            if (raw && typeof raw.day === 'boolean' && typeof raw.ts === 'number') {
+                cardsDayState = { day: raw.day, ts: raw.ts };
+            }
+        } catch (e) { /* absent when cards-pro is inactive */ }
+    }
+
+    refreshCardsDaylight();
+    try {
+        const dayDir = path.dirname(cardsDayPath);
+        const dayBase = path.basename(cardsDayPath);
+        if (fs.existsSync(dayDir)) {
+            cardsDayWatcher = fs.watch(dayDir, (evt, fn) => {
+                if (!fn || fn === dayBase) refreshCardsDaylight();
+            });
+            if (cardsDayWatcher && typeof cardsDayWatcher.unref === 'function') cardsDayWatcher.unref();
+        }
+    } catch (e) { /* fallback to periodic refresh */ }
+
+    function resolveIsDaylight(nowMs, telemetry) {
+        if (!cardsDayWatcher && nowMs - lastDayPollAt >= 3000) {
+            lastDayPollAt = nowMs;
+            refreshCardsDaylight();
+        }
+        // Prefer real-time center-screen map daylight detection from cockpit-cards-pro when fresh (<= 60s)
+        if (cardsDayState.day !== null && nowMs - cardsDayState.ts <= 60000) {
+            return cardsDayState.day;
+        }
+        // Fallback: calibrated car local clock (06:30..18:30 daytime)
+        const offMin = telemetry && typeof telemetry.localClockOffsetMin === 'number' ? telemetry.localClockOffsetMin : null;
+        if (offMin !== null && isFinite(offMin)) {
+            const dt = new Date(nowMs + offMin * 60000);
+            const mins = dt.getUTCHours() * 60 + dt.getUTCMinutes();
+            return mins >= 390 && mins < 1110;
+        }
+        return false;
+    }
+
     const state = {
         hub,
         effTracker,
@@ -218,7 +279,8 @@ function createBackgroundRuntime(bg) {
                 state.alertPreviewKey = null;
                 state.alertPreviewUntilMs = 0;
             }
-            return { telemetry, units, profile, efficiency, previewAlert, alertPreviewRemSec };
+            const isDaylight = resolveIsDaylight(now, telemetry);
+            return { telemetry, units, profile, efficiency, previewAlert, alertPreviewRemSec, isDaylight };
         },
         tick(nowMs, forceUi) {
             const now = typeof nowMs === 'number' ? nowMs : Date.now();
@@ -233,6 +295,14 @@ function createBackgroundRuntime(bg) {
         },
         cleanup() {
             clearInterval(timer);
+            if (memWatchTimer) {
+                clearInterval(memWatchTimer);
+                memWatchTimer = null;
+            }
+            if (cardsDayWatcher) {
+                try { cardsDayWatcher.close(); } catch (e) { /* ignore */ }
+                cardsDayWatcher = null;
+            }
             if (speedFastTimer) {
                 clearTimeout(speedFastTimer);
                 speedFastTimer = null;
@@ -324,10 +394,12 @@ function createBackgroundRuntime(bg) {
     };
     renderer.connect();
     hub.syncDemand(settings.values, { diagVisible: false });
+    syncCardsProControl();
 
     settings.onChange(() => {
         setLanguage(settings.get('uiLanguage') || 'auto');
         hub.syncDemand(settings.values, { diagVisible: state.diagVisible });
+        syncCardsProControl();
         const nowEnabled = settings.get('enabled') !== false;
         if (!prevEnabled && nowEnabled) {
             if (hub.mediaTracker && typeof hub.mediaTracker.refresh === 'function') {
@@ -338,6 +410,24 @@ function createBackgroundRuntime(bg) {
         prevEnabled = nowEnabled;
         state.tick(Date.now(), true);
     });
+
+    // Node 8 memory watchdog: V8 GC on MGU Node 8.16.2 can retain RSS over long drives;
+    // cleanly tear down layers and let OAP restart before system memory pressure affects CarPlay.
+    const RSS_WATCHDOG_MB = 160;
+    let memWatchTimer = null;
+    if (process.platform === 'linux' && process.env.COCKPIT_DISABLE_WATCHDOG !== '1') {
+        memWatchTimer = setInterval(() => {
+            try {
+                const rssMb = process.memoryUsage().rss / 1048576;
+                if (rssMb > RSS_WATCHDOG_MB) {
+                    log.warn('memory watchdog: rss=' + rssMb.toFixed(0) + 'MB > ' + RSS_WATCHDOG_MB + 'MB, restarting cleanly');
+                    state.cleanup();
+                    setTimeout(() => process.exit(0), 200);
+                }
+            } catch (e) { /* ignore */ }
+        }, 30000);
+        if (memWatchTimer && typeof memWatchTimer.unref === 'function') memWatchTimer.unref();
+    }
 
     const timer = setInterval(() => {
         try { state.tick(Date.now(), false); } catch (e) { log.warn('tick: ' + (e.message || e)); }

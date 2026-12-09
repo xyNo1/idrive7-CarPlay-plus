@@ -503,8 +503,13 @@ function changes(was, now, w, h) {
     return { x: left, y: top, w: right - left + 1, h: bot - top + 1 };
 }
 
+let _packRectScratch = null;
 function packRect(buf, iw, r) {
-    const out = Buffer.allocUnsafe(r.w * r.h * 4);
+    const need = r.w * r.h * 4;
+    if (!_packRectScratch || _packRectScratch.length < need) {
+        _packRectScratch = Buffer.allocUnsafe(Math.max(need, 65536));
+    }
+    const out = _packRectScratch.slice(0, need);
     for (let y = 0; y < r.h; y++) {
         const srcOff = ((r.y + y) * iw + r.x) * 4;
         buf.copy(out, y * r.w * 4, srcOff, srcOff + r.w * 4);
@@ -678,23 +683,31 @@ function paintNaturalGlassPlate(cv, radius, opts) {
     let rimCol = [255, 255, 255, 36];
     let rimWidth = 1;
     let sheenPeak = 14;
-    if (style === 'glass_light') {
+    if (o.day && style !== 'outline_only') {
+        // Daytime Apple frosted porcelain glass (inspired by BMW-iD7-CarPlay-Cards-Pro)
+        fillRgb = [242, 245, 250];
+        alpha = style === 'glass_light' ? 204 : 216;
+        shadows = [10, 20, 32];
+        rimCol = [185, 196, 210, 148];
+        rimWidth = 1.5;
+        sheenPeak = 9;
+    } else if (style === 'glass_light') {
         fillRgb = [18, 22, 28];
         alpha = 72;
         shadows = [6, 12, 20];
         rimCol = [255, 255, 255, 58];
         sheenPeak = 16;
     } else if (style === 'glass_frost') {
-        fillRgb = [28, 40, 56];
+        fillRgb = [26, 36, 49];
         alpha = 92;
         shadows = [8, 16, 26];
-        rimCol = [160, 210, 255, 82];
-        sheenPeak = 20;
+        rimCol = [120, 142, 168, 90];
+        sheenPeak = 18;
     } else if (style === 'outline_only') {
-        fillRgb = [12, 16, 22];
-        alpha = 16;
+        fillRgb = o.day ? [242, 245, 250] : [12, 16, 22];
+        alpha = 20;
         shadows = [0, 0, 0];
-        rimCol = [235, 244, 255, 132];
+        rimCol = o.day ? [30, 44, 62, 160] : [235, 244, 255, 132];
         rimWidth = 1.5;
         sheenPeak = 0;
     }
@@ -1108,13 +1121,22 @@ class OverlayRenderer {
         return this.mapSlotLocked;
     }
 
+    _safeDrop(ref) {
+        if (!ref || !this.cr) return;
+        // Double-guard teardown: hide before drop so a refused/ignored drop never leaves a ghost layer
+        if (typeof this.cr.set === 'function') {
+            try { this.cr.set(ref, { visible: false }); } catch (e) { /* ignore */ }
+        }
+        if (typeof this.cr.drop === 'function') {
+            try { this.cr.drop(ref); } catch (e) { /* ignore */ }
+        }
+    }
+
     _ensureLayer(name, opts) {
         const existing = this.layers[name];
         if (existing) {
             if (existing.rect.w !== opts.w || existing.rect.h !== opts.h) {
-                if (this.cr && typeof this.cr.drop === 'function') {
-                    this.cr.drop(existing.ref);
-                }
+                this._safeDrop(existing.ref);
                 delete this.layers[name];
             } else {
                 if (existing.rect.x !== opts.x || existing.rect.y !== opts.y) {
@@ -1414,21 +1436,26 @@ class OverlayRenderer {
         const cabinTempEnabled = !safeMinimal && s.cabinTempDisplay !== false;
         const speedMode = s.clusterSpeedOverlay;
         // On real head units, require waze-on-cluster to be actively showing the map frame so the
-        // redrawn speed box appears together with the map and never overlaps OEM speed at boot.
+        // redrawn speed box appears together with the map and never overlaps OEM speed at boot or disconnect.
+        const wazeStatusPresent = Boolean(this.wazeStatus);
         const wazeMapReady = this.isBench ? true : Boolean(wazeOn);
         const fullviewMapLive = this.hostModeActive === 'fullview_dials' && wazeMapReady && (
-            !this.cr ||
-            this.hostingState === 'live' ||
-            this.mapHostedInto === 'panel' ||
-            (wazeOn && this.hostingState !== 'waiting' && this.hostingState !== 'stopped')
+            !this.cr
+                ? (!wazeStatusPresent || wazeOn)
+                : (wazeStatusPresent
+                    ? (wazeOn && this.hostingState !== 'waiting' && this.hostingState !== 'stopped')
+                    : (this.hostingState === 'live'))
         );
         const autoSpeedEligible = fullviewMapLive;
         const speedSettingOn = isPureNativeMode ? false
             : ((speedMode === false || speedMode === 'off') ? false
                 : ((speedMode === true || speedMode === 'on') ? true : autoSpeedEligible));
+        const amapCardsProOn = Boolean(s.amapCardsPro);
+        const glassThemeOpt = (s.glassTheme === 'day' || s.glassTheme === 'night') ? s.glassTheme : 'auto';
+        const isDayGlass = glassThemeOpt === 'day' ? true : (glassThemeOpt === 'night' ? false : Boolean(model.isDaylight));
         const clusterSpeedEnabled = speedSettingOn && layoutState.widgets.speed.enabled !== false;
-        const clusterTurnCardEnabled = s.clusterTurnCard !== false && layoutState.widgets.guidance_turn_card.enabled !== false;
-        const clusterEtaEnabled = s.clusterEtaPill !== false && layoutState.widgets.eta_pill.enabled !== false;
+        const clusterTurnCardEnabled = !amapCardsProOn && s.clusterTurnCard !== false && layoutState.widgets.guidance_turn_card.enabled !== false;
+        const clusterEtaEnabled = !amapCardsProOn && s.clusterEtaPill !== false && layoutState.widgets.eta_pill.enabled !== false;
         const speedScale = scaleFactorOf(s.speedScale);
         const speedFontStyle = (s.speedFontStyle === 'oem' || s.speedFontStyle === 'num')
             ? 'oem'
@@ -1810,9 +1837,9 @@ class OverlayRenderer {
                 if (gpuTextOn) {
                     if (speedPlate !== 'none' || showSpdUnit) {
                         const lSpd = this._ensureOrLocal('speed', Object.assign({ target: 'panel', visible: true, z: 11 }, spRect));
-                        const spKey = ['GPU', spdFmt.unit, effFontSz, speedFontStyle, showSpdUnit ? 1 : 0, speedPlate, spRect.w, spRect.h].join('|');
+                        const spKey = ['GPU', spdFmt.unit, effFontSz, speedFontStyle, showSpdUnit ? 1 : 0, speedPlate, isDayGlass ? 1 : 0, spRect.w, spRect.h].join('|');
                         if (spKey !== lSpd._renderedKey || (this.cr && !lSpd.prevBuf)) {
-                            this._paintClusterSpeed(lSpd.cv, spdFmt, showSpdUnit, effFontSz, speedPlate, speedFontStyle, true);
+                            this._paintClusterSpeed(lSpd.cv, spdFmt, showSpdUnit, effFontSz, speedPlate, speedFontStyle, true, isDayGlass);
                             lSpd._renderedKey = spKey;
                             lSpd._dirty = true;
                         }
@@ -1824,9 +1851,9 @@ class OverlayRenderer {
                 } else {
                     this._setSpeedGpuVisible(false);
                     const lSpd = this._ensureOrLocal('speed', Object.assign({ target: 'panel', visible: true, z: 12 }, spRect));
-                    const spKey = [spdFmt.value, spdFmt.unit, effFontSz, speedFontStyle, showSpdUnit ? 1 : 0, speedPlate, spRect.w, spRect.h].join('|');
+                    const spKey = [spdFmt.value, spdFmt.unit, effFontSz, speedFontStyle, showSpdUnit ? 1 : 0, speedPlate, isDayGlass ? 1 : 0, spRect.w, spRect.h].join('|');
                     if (spKey !== lSpd._renderedKey || (this.cr && !lSpd.prevBuf)) {
-                        this._paintClusterSpeed(lSpd.cv, spdFmt, showSpdUnit, effFontSz, speedPlate, speedFontStyle, false);
+                        this._paintClusterSpeed(lSpd.cv, spdFmt, showSpdUnit, effFontSz, speedPlate, speedFontStyle, false, isDayGlass);
                         lSpd._renderedKey = spKey;
                         lSpd._dirty = true;
                     }
@@ -1840,6 +1867,7 @@ class OverlayRenderer {
                     effFontSz,
                     speedPlate,
                     speedFontStyle,
+                    isDayGlass,
                     gpuTextOn,
                     valStr: spdFmt.value,
                 };
@@ -1879,9 +1907,9 @@ class OverlayRenderer {
                     maxY: turnCardInRightBc ? (600 - tcScaledBase.h) : 540,
                 });
                 const lTc = this._ensureOrLocal('guidance_turn_card', Object.assign({ target: 'panel', visible: true, z: 15 }, tcRect));
-                const tk = [hudNavKey(turnCardGuide), turnCardPlate, turnCardAlign, turnCardTextOffsetX, tcRect.w + 'x' + tcRect.h, turnCardInRightBc ? 1 : 0, getLanguage()].join('|');
+                const tk = [hudNavKey(turnCardGuide), turnCardPlate, isDayGlass ? 1 : 0, turnCardAlign, turnCardTextOffsetX, tcRect.w + 'x' + tcRect.h, turnCardInRightBc ? 1 : 0, getLanguage()].join('|');
                 if (tk !== lTc._renderedKey || (this.cr && !lTc.prevBuf)) {
-                    this._paintClusterTurnCard(lTc.cv, turnCardGuide, units, turnCardPlate, turnCardScale, turnCardAlign, turnCardTextOffsetX, turnCardInRightBc);
+                    this._paintClusterTurnCard(lTc.cv, turnCardGuide, units, turnCardPlate, turnCardScale, turnCardAlign, turnCardTextOffsetX, turnCardInRightBc, isDayGlass);
                     lTc._renderedKey = tk;
                     lTc._dirty = true;
                 }
@@ -1918,9 +1946,9 @@ class OverlayRenderer {
                 const lEp = this._ensureOrLocal('eta_pill', Object.assign({ target: 'panel', visible: true, z: 14 }, epRect));
                 const remMinKey = typeof clusterEtaObj.remainSec === 'number' ? Math.round(clusterEtaObj.remainSec / 60) : -1;
                 const remKmKey = typeof clusterEtaObj.remainMeters === 'number' ? Math.round(clusterEtaObj.remainMeters / 100) : -1;
-                const epKey = [clusterEtaObj.text || '', remMinKey, remKmKey, units.distUnit, etaPillPlate, epRect.w, epRect.h, getLanguage()].join('|');
+                const epKey = [clusterEtaObj.text || '', remMinKey, remKmKey, units.distUnit, etaPillPlate, isDayGlass ? 1 : 0, epRect.w, epRect.h, getLanguage()].join('|');
                 if (epKey !== lEp._renderedKey || (this.cr && !lEp.prevBuf)) {
-                    this._paintClusterEtaPill(lEp.cv, clusterEtaObj, units, etaPillPlate, etaPillScale);
+                    this._paintClusterEtaPill(lEp.cv, clusterEtaObj, units, etaPillPlate, etaPillScale, isDayGlass);
                     lEp._renderedKey = epKey;
                     lEp._dirty = true;
                 }
@@ -3423,10 +3451,10 @@ class OverlayRenderer {
         if (!g) return;
         this._speedGpu = null;
         if (this.cr && typeof this.cr.drop === 'function') {
-            if (g.textRef) this.cr.drop(g.textRef);
-            if (g.shadowRef) this.cr.drop(g.shadowRef);
-            if (g.fontRef) this.cr.drop(g.fontRef);
-            if (g.shadowFontRef) this.cr.drop(g.shadowFontRef);
+        if (g.textRef) this._safeDrop(g.textRef);
+        if (g.shadowRef) this._safeDrop(g.shadowRef);
+        if (g.fontRef) this._safeDrop(g.fontRef);
+        if (g.shadowFontRef) this._safeDrop(g.shadowFontRef);
         }
     }
 
@@ -3584,22 +3612,23 @@ class OverlayRenderer {
         if (!lSpd) return false;
         this._paintClusterSpeed(
             lSpd.cv, spdFmt, ctx.showUnit, ctx.effFontSz,
-            ctx.speedPlate, ctx.speedFontStyle, false
+            ctx.speedPlate, ctx.speedFontStyle, false, Boolean(ctx.isDayGlass)
         );
         lSpd._renderedKey = [
             spdFmt.value, spdFmt.unit, ctx.effFontSz, ctx.speedFontStyle,
-            ctx.showUnit ? 1 : 0, ctx.speedPlate, lSpd.rect.w, lSpd.rect.h,
+            ctx.showUnit ? 1 : 0, ctx.speedPlate, ctx.isDayGlass ? 1 : 0, lSpd.rect.w, lSpd.rect.h,
         ].join('|');
         lSpd._dirty = true;
         this._upload('speed');
         return true;
     }
 
-    _paintClusterSpeed(cv, spd, showUnit, fontSizeOpt, plateOpt, fontStyleOpt, skipDigits) {
+    _paintClusterSpeed(cv, spd, showUnit, fontSizeOpt, plateOpt, fontStyleOpt, skipDigits, dayGlass) {
         cv.clear(COL.clear);
         const plateStyle = resolvePlateStyle(plateOpt, 'none');
+        const isDay = Boolean(dayGlass);
         if (plateStyle !== 'none') {
-            paintNaturalGlassPlate(cv, 18, { style: plateStyle });
+            paintNaturalGlassPlate(cv, 18, { style: plateStyle, day: isDay });
         }
         const plateOn = plateStyle !== 'none' && plateStyle !== 'outline_only';
         const isOem = (fontStyleOpt === 'oem' || fontStyleOpt === 'num');
@@ -3612,11 +3641,15 @@ class OverlayRenderer {
             const cx = Math.round(cv.w / 2);
             const unitSz = clamp(Math.round(sz * 0.21), 14, 20);
             const digitY = unitStr ? Math.round(cv.h * 0.67) : Math.round(cv.h * 0.78);
+            const digCol = isDay ? '#121e2e' : COL.white;
+            const unitCol = isDay ? '#334458' : '#dbe7f5';
             if (!skipDigits) {
-                drawTextClean(cv, valStr, cx, digitY, sz, COL.white, { font: fKey, align: 'center' });
+                if (isDay) cv.text(valStr, cx, digitY, sz, digCol, { font: fKey, align: 'center', literal: true });
+                else drawTextClean(cv, valStr, cx, digitY, sz, digCol, { font: fKey, align: 'center' });
             }
             if (unitStr) {
-                drawTextClean(cv, unitStr, cx, Math.min(cv.h - 6, digitY + Math.round(unitSz * 1.35)), unitSz, '#dbe7f5', { font: 'bold', align: 'center' });
+                if (isDay) cv.text(unitStr, cx, Math.min(cv.h - 6, digitY + Math.round(unitSz * 1.35)), unitSz, unitCol, { font: 'bold', align: 'center', literal: true });
+                else drawTextClean(cv, unitStr, cx, Math.min(cv.h - 6, digitY + Math.round(unitSz * 1.35)), unitSz, unitCol, { font: 'bold', align: 'center' });
             }
             return;
         }
@@ -3639,13 +3672,16 @@ class OverlayRenderer {
         }
     }
 
-    _paintClusterTurnCard(cv, guide, units, plateOpt, scaleOpt, alignOpt, textOffsetXOpt, inRightBc) {
+    _paintClusterTurnCard(cv, guide, units, plateOpt, scaleOpt, alignOpt, textOffsetXOpt, inRightBc, dayGlass) {
         cv.clear(COL.clear);
         if (!guide) return false;
 
         const plateStyle = resolvePlateStyle(plateOpt, 'glass_light');
         const plateOn = plateStyle !== 'none' && plateStyle !== 'outline_only';
-        const drawTxt = plateOn ? drawTextClean : drawTextOutline;
+        const isDay = Boolean(dayGlass && plateOn);
+        const drawTxt = isDay
+            ? ((c, s, x, y, sz, col, o) => c.text(s, x, y, sz, col, Object.assign({ literal: true }, o || {})))
+            : (plateOn ? drawTextClean : drawTextOutline);
         const sc = clamp(Number(scaleOpt) || 1.0, 0.75, 1.45);
         const alignMode = (alignOpt === 'center' || alignOpt === 'left') ? alignOpt : 'auto_fit';
         const txtOff = clamp(Math.round(Number(textOffsetXOpt) || 0), -80, 80);
@@ -3698,6 +3734,7 @@ class OverlayRenderer {
         if (plateStyle !== 'none') {
             paintNaturalGlassPlate(cv, Math.max(12, Math.round(18 * sc)), {
                 style: plateStyle,
+                day: isDay,
                 box: { x: boxX, y: boxY, w: boxW, h: boxH },
             });
         }
@@ -3705,7 +3742,11 @@ class OverlayRenderer {
         const arrowCx = boxX + padX + Math.round(arrowSlotW * 0.44);
         const arrowCy = boxY + Math.round(topH / 2);
         const arrowScale = Math.min(1.25, Math.max(0.62, (topH - Math.round(14 * sc)) / 96));
-        drawArrow(cv, guide, arrowCx, arrowCy, arrowScale, [244, 248, 255, 255], [108, 126, 150, 225]);
+        drawArrow(
+            cv, guide, arrowCx, arrowCy, arrowScale,
+            isDay ? [18, 30, 46, 255] : [244, 248, 255, 255],
+            isDay ? [130, 146, 166, 210] : [108, 126, 150, 225]
+        );
 
         const rxBase = boxX + padX + arrowSlotW + innerGap;
         const rightEdge = boxX + boxW - padX;
@@ -3715,6 +3756,9 @@ class OverlayRenderer {
 
         const distY = boxY + Math.round(topH * 0.46);
         const roadY = boxY + Math.round(topH * 0.80);
+        const mainTextCol = isDay ? '#121e2e' : COL.white;
+        const unitTextCol = isDay ? '#0d6efd' : '#7dc4ff';
+        const roadTextCol = isDay ? '#334458' : '#dbe7f5';
 
         if (alignMode === 'center') {
             const availEnd = rightEdge - (bw ? (bw + badgeGap) : 0);
@@ -3725,25 +3769,25 @@ class OverlayRenderer {
                 Math.max(4, boxX + 6),
                 Math.max(4, availEnd - distBlockW)
             );
-            const dw = drawTxt(cv, dFit.text, distStartX, distY, dFit.size, COL.white, { font: 'bold', align: 'left' });
+            const dw = drawTxt(cv, dFit.text, distStartX, distY, dFit.size, mainTextCol, { font: 'bold', align: 'left' });
             if (unitStr) {
-                drawTxt(cv, unitStr, distStartX + dw + unitGap, distY - Math.max(1, Math.round(2 * sc)), unitFont, '#7dc4ff', { font: 'bold', align: 'left' });
+                drawTxt(cv, unitStr, distStartX + dw + unitGap, distY - Math.max(1, Math.round(2 * sc)), unitFont, unitTextCol, { font: 'bold', align: 'left' });
             }
             const halfRoad = Math.round(roadW / 2);
             const roadCx = clamp(zoneMid, Math.max(4, rxBase - 16) + halfRoad, Math.max(Math.max(4, rxBase - 16) + halfRoad, rightEdge - halfRoad));
-            drawTxt(cv, rFit.text, roadCx, roadY, rFit.size, '#dbe7f5', { font: 'bold', align: 'center' });
+            drawTxt(cv, rFit.text, roadCx, roadY, rFit.size, roadTextCol, { font: 'bold', align: 'center' });
         } else {
             const rx = clamp(rxBase + txtOff, Math.max(4, boxX + arrowSlotW + 2), Math.max(Math.max(4, boxX + arrowSlotW + 2), rightEdge - 48));
-            const dw = drawTxt(cv, dFit.text, rx, distY, dFit.size, COL.white, { font: 'bold', align: 'left' });
+            const dw = drawTxt(cv, dFit.text, rx, distY, dFit.size, mainTextCol, { font: 'bold', align: 'left' });
             if (unitStr) {
-                drawTxt(cv, unitStr, rx + dw + unitGap, distY - Math.max(1, Math.round(2 * sc)), unitFont, '#7dc4ff', { font: 'bold', align: 'left' });
+                drawTxt(cv, unitStr, rx + dw + unitGap, distY - Math.max(1, Math.round(2 * sc)), unitFont, unitTextCol, { font: 'bold', align: 'left' });
             }
-            drawTxt(cv, rFit.text, rx, roadY, rFit.size, '#dbe7f5', { font: 'bold', align: 'left' });
+            drawTxt(cv, rFit.text, rx, roadY, rFit.size, roadTextCol, { font: 'bold', align: 'left' });
         }
 
         if (showLaneBand) {
             const divY = boxY + topH + 1;
-            cv.fillRect(boxX + padX, divY, Math.max(20, boxW - padX * 2), 1, [255, 255, 255, 42]);
+            cv.fillRect(boxX + padX, divY, Math.max(20, boxW - padX * 2), 1, isDay ? [18, 30, 46, 36] : [255, 255, 255, 42]);
             const laneBandH = Math.max(24, boxH - topH - 8);
             const laneCy = divY + Math.round(laneBandH / 2) + 1;
             drawLaneRow(
@@ -3751,9 +3795,9 @@ class OverlayRenderer {
                 guide.lanes,
                 boxX + Math.round(boxW / 2),
                 laneCy,
-                [244, 248, 255, 255],
-                [132, 148, 170, 175],
-                [80, 196, 255, 255],
+                isDay ? [18, 30, 46, 255] : [244, 248, 255, 255],
+                isDay ? [138, 152, 170, 175] : [132, 148, 170, 175],
+                isDay ? [13, 110, 253, 255] : [80, 196, 255, 255],
                 {
                     maxW: Math.max(80, boxW - padX * 2),
                     cellMaxW: Math.max(24, Math.round(38 * sc)),
@@ -3765,17 +3809,20 @@ class OverlayRenderer {
         return true;
     }
 
-    _paintClusterEtaPill(cv, eta, units, plateOpt, scaleOpt) {
+    _paintClusterEtaPill(cv, eta, units, plateOpt, scaleOpt, dayGlass) {
         cv.clear(COL.clear);
         if (!eta || (!eta.text && typeof eta.remainMeters !== 'number')) return false;
 
         const plateStyle = resolvePlateStyle(plateOpt, 'glass_light');
         const plateOn = plateStyle !== 'none' && plateStyle !== 'outline_only';
+        const isDay = Boolean(dayGlass && plateOn);
         if (plateStyle !== 'none') {
             const rad = Math.floor((cv.h - 6) / 2);
-            paintNaturalGlassPlate(cv, rad, { style: plateStyle });
+            paintNaturalGlassPlate(cv, rad, { style: plateStyle, day: isDay });
         }
-        const drawTxt = plateOn ? drawTextClean : drawTextOutline;
+        const drawTxt = isDay
+            ? ((c, s, x, y, sz, col, o) => c.text(s, x, y, sz, col, Object.assign({ literal: true }, o || {})))
+            : (plateOn ? drawTextClean : drawTextOutline);
         const sc = clamp(Number(scaleOpt) || 1.0, 0.75, 1.45);
 
         const lang = getLanguage();
@@ -3814,14 +3861,16 @@ class OverlayRenderer {
         const etaSizes = [22, 20, 18, 16].map((v) => Math.max(12, Math.round(v * sc)));
         const fit = fitTextLine(cv, rawFull, Math.max(80, cv.w - Math.round(28 * sc)), etaSizes, 'bold');
         const baseY = Math.round(cv.h / 2 + fit.size * 0.35);
+        const etaPrefixCol = isDay ? '#0d6efd' : '#5bc8ff';
+        const etaMainCol = isDay ? '#121e2e' : COL.white;
         if (etaPrefix && fit.text.indexOf(etaPrefix) === 0) {
             const fullW = cv.textWidth(fit.text, fit.size, { font: 'bold' });
             const startX = Math.max(10, Math.round((cv.w - fullW) / 2));
-            const pw = drawTxt(cv, etaPrefix, startX, baseY, fit.size, '#5bc8ff', { font: 'bold', align: 'left' });
+            const pw = drawTxt(cv, etaPrefix, startX, baseY, fit.size, etaPrefixCol, { font: 'bold', align: 'left' });
             const rem = fit.text.slice(etaPrefix.length);
-            if (rem) drawTxt(cv, rem, startX + pw, baseY, fit.size, COL.white, { font: 'bold', align: 'left' });
+            if (rem) drawTxt(cv, rem, startX + pw, baseY, fit.size, etaMainCol, { font: 'bold', align: 'left' });
         } else {
-            drawTxt(cv, fit.text, Math.round(cv.w / 2), baseY, fit.size, COL.white, { font: 'bold', align: 'center' });
+            drawTxt(cv, fit.text, Math.round(cv.w / 2), baseY, fit.size, etaMainCol, { font: 'bold', align: 'center' });
         }
         return true;
     }
