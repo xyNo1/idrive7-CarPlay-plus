@@ -75,7 +75,7 @@ REQUIRE_DIST=1 node test/run_tests.js
 node test/fullview_companion_test.js
 
 # 3. 启动本地桌面预览模拟器
-npm run bench
+npm run bench 
 ```
 
 ---
