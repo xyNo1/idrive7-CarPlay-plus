@@ -15,12 +15,12 @@ const path = require('path');
 
 const UPSTREAM_PINS = {
   idriveAppsRepo: 'robertnisipeanu/idrive-apps',
-  idriveAppsCommit: '067c04a7cfffcdbeaaa17e3b4cda2eaa5a2a197c',
+  idriveAppsCommit: '2cafdd6c2b0343fd492184998249166f24906e82',
   mguStoreRepo: 'robertnisipeanu/mgu-store',
   mguStoreCommit: '37702a880f1ed5fd346f4c944127fb276920be9c',
-  clusterRenderVersion: '2.9.18',
-  wazeOnClusterVersion: '2.9.8',
-  robertnWazeAppVersion: '0.7.1',
+  clusterRenderVersion: '2.9.19',
+  wazeOnClusterVersion: '2.9.9',
+  robertnWazeAppVersion: '0.7.2',
   mguRenderVersion: '0.6.26'
 };
 
@@ -144,7 +144,9 @@ const MASK_VIDEO_SHADERS_CPP = [
   '    gl_FragColor = vec4(clamp(rgb, 0.0, 1.0), u_opacity * ma);',
   '})";',
   '',
-  'const char *const kMaskBlockFragmentShader = R"(#version 100',
+  'std::string mask_block_shader(bool indexed)',
+  '{',
+  '    return std::string(R"(#version 100',
   'precision highp float;',
   'uniform sampler2D u_image;',
   'uniform vec2 u_size;',
@@ -165,6 +167,7 @@ const MASK_VIDEO_SHADERS_CPP = [
   '    float g = g_hi * 8.0 + g_lo;',
   '    return vec3(r * (1.0 / 31.0), g * (1.0 / 63.0), b * (1.0 / 31.0));',
   '}',
+  ')") + (indexed ? crk::kMapLookup : "vec2 map_block(vec2 b) { return b; }") + R"(',
   'void main() {',
   '    float ma = 1.0;',
   '    if (u_mask.x > 0.5) {',
@@ -223,10 +226,11 @@ const MASK_VIDEO_SHADERS_CPP = [
   '    vec2 p = clamp(floor(v_uv * u_size), vec2(0.0), u_size - 1.0);',
   '    vec2 blk = floor(p * 0.25);',
   '    vec2 q = p - blk * 4.0;',
+  '    vec2 mb = map_block(blk);',
   '    vec2 inv_tex = vec2(2.0, 4.0) / u_size;',
-  '    float ty = (blk.y + 0.5) * inv_tex.y;',
-  '    vec4 e = texture2D(u_image, vec2((blk.x * 2.0 + 0.5) * inv_tex.x, ty));',
-  '    vec4 s = texture2D(u_image, vec2((blk.x * 2.0 + 1.5) * inv_tex.x, ty));',
+  '    float ty = (mb.y + 0.5) * inv_tex.y;',
+  '    vec4 e = texture2D(u_image, vec2((mb.x * 2.0 + 0.5) * inv_tex.x, ty));',
+  '    vec4 s = texture2D(u_image, vec2((mb.x * 2.0 + 1.5) * inv_tex.x, ty));',
   '    vec3 c0 = rgb565(byte_of(e.r), byte_of(e.g));',
   '    vec3 c1 = rgb565(byte_of(e.b), byte_of(e.a));',
   '    float row = byte_of(q.y < 1.0 ? s.r : q.y < 2.0 ? s.g : q.y < 3.0 ? s.b : s.a);',
@@ -237,6 +241,7 @@ const MASK_VIDEO_SHADERS_CPP = [
   '    vec3 c = mix(c0, c1, w);',
   '    gl_FragColor = vec4(c, u_opacity * ma);',
   '})";',
+  '}',
   ''
 ].join('\n');
 
@@ -280,8 +285,8 @@ function patchHostVideoMask(crDir) {
     );
     vlH = replaceExactOrThrow(
       vlH,
-      'extern const char *const kEdgeAtlasFragmentShader;\nextern const char *const kEdgeBlockFragmentShader;',
-      'extern const char *const kEdgeAtlasFragmentShader;\nextern const char *const kEdgeBlockFragmentShader;\nextern const char *const kMaskAtlasFragmentShader;\nextern const char *const kMaskBlockFragmentShader;',
+      'extern const char *const kEdgeAtlasFragmentShader;\nstd::string edge_block_shader(bool indexed);',
+      'extern const char *const kEdgeAtlasFragmentShader;\nstd::string edge_block_shader(bool indexed);\nextern const char *const kMaskAtlasFragmentShader;\nstd::string mask_block_shader(bool indexed);',
       'src/video_layer.h mask shader decls'
     );
     vlH = replaceExactOrThrow(
@@ -332,6 +337,7 @@ function patchHostVideoMask(crDir) {
         '    const float size[2] = {(float)p_.w, (float)p_.h}, zero = 0.0f;',
         '    block_quad_ = g->quad(block_effect_, drawn_params().rect);',
         '    return block_quad_ && g->turn(block_quad_, drawn_params().turn()) && g->texture(block_quad_, "u_image", block_buf_[0]) &&',
+        '           (!dictionary_ || g->uniform(block_quad_, "u_indexed", &zero, 1)) &&',
         '           g->uniform(block_quad_, "u_size", size, 2) && g->uniform(block_quad_, "u_opacity", &zero, 1) &&',
         '           g->show(block_quad_, false) && g->order(block_quad_, order_ + 1);',
         '}',
@@ -383,6 +389,7 @@ function patchHostVideoMask(crDir) {
         '    const bool masked = edge_.has_mask() && mask_fx_[1] && (p_.always_packed || mask_fx_[0]);',
         '    block_quad_ = g->quad(masked ? mask_fx_[1] : block_effect_, r);',
         '    bool ok = block_quad_ && g->turn(block_quad_, drawn_params().turn()) && g->texture(block_quad_, "u_image", block_buf_[0]) &&',
+        '              (!dictionary_ || g->uniform(block_quad_, "u_indexed", &zero, 1)) &&',
         '              g->uniform(block_quad_, "u_size", size, 2) && g->uniform(block_quad_, "u_opacity", &zero, 1) &&',
         '              g->show(block_quad_, false) && g->order(block_quad_, order_ + 1);',
         '    if (ok && masked) {',
@@ -446,6 +453,10 @@ function patchHostVideoMask(crDir) {
         '                make_block_quads(g_);',
         '                if (block_quad_ && block_bank_)',
         '                    g_->texture(block_quad_, "u_image", block_buf_[block_bank_]);',
+        '                if (block_quad_ && dictionary_) {',
+        '                    const float indexed = map_.indexed(block_bank_) ? 1.f : 0.f;',
+        '                    g_->uniform(block_quad_, "u_indexed", &indexed, 1);',
+        '                }',
         '            }',
         '            show_quads(blocks_shown_);',
         '            set_opacity();',
@@ -475,14 +486,14 @@ function patchHostVideoMask(crDir) {
     fs.writeFileSync(vlCppPath, vlCpp, 'utf8');
   }
 
-  // 3. src/compositor.h: lazy mask_fx_[2] & mask_effects() declaration
+  // 3. src/compositor.h: lazy mask_fx_[3] & mask_effects() declaration
   const compHPath = path.join(crDir, 'src', 'compositor.h');
   let compH = fs.readFileSync(compHPath, 'utf8');
   if (compH.indexOf('mask_effects()') === -1) {
     compH = replaceExactOrThrow(
       compH,
-      '    int edge_fx_[2] = {0, 0};   /* kEdgeAtlasFragmentShader, kEdgeBlockFragmentShader; 0: no edges */\n    bool edge_tried_ = false;\n    bool edge_effects();',
-      '    int edge_fx_[2] = {0, 0};   /* kEdgeAtlasFragmentShader, kEdgeBlockFragmentShader; 0: no edges */\n    bool edge_tried_ = false;\n    bool edge_effects();\n    int mask_fx_[2] = {0, 0};\n    bool mask_tried_ = false;\n    bool mask_effects();',
+      '    int edge_fx_[3] = {};   /* atlas, direct blocks, indexed blocks */\n    bool edge_tried_ = false;\n    bool edge_effects();',
+      '    int edge_fx_[3] = {};   /* atlas, direct blocks, indexed blocks */\n    bool edge_tried_ = false;\n    bool edge_effects();\n    int mask_fx_[3] = {};\n    bool mask_tried_ = false;\n    bool mask_effects();',
       'src/compositor.h mask_effects'
     );
     fs.writeFileSync(compHPath, compH, 'utf8');
@@ -512,8 +523,10 @@ function patchHostVideoMask(crDir) {
         '        std::string why;',
         '        if (!(mask_fx_[0] = gpu_->effect(kQuadVertexShader, kMaskAtlasFragmentShader, &why)))',
         '            log_warn("compositor: no mask for hosts: %s", why.c_str());',
-        '        else if (!(mask_fx_[1] = gpu_->effect(kQuadVertexShader, kMaskBlockFragmentShader, &why)))',
+        '        else if (!(mask_fx_[1] = gpu_->effect(kQuadVertexShader, mask_block_shader(false).c_str(), &why)))',
         '            log_warn("compositor: no mask for hosts\' packed videos: %s", why.c_str());',
+        '        else if (!(mask_fx_[2] = gpu_->effect(kQuadVertexShader, mask_block_shader(true).c_str(), &why)))',
+        '            log_warn("compositor: no mask for hosts\' indexed videos: %s", why.c_str());',
         '    }',
         '    return mask_fx_[0] != 0 && mask_fx_[1] != 0;',
         '}'
@@ -525,14 +538,16 @@ function patchHostVideoMask(crDir) {
       [
         '                if (ed.on() && !edge_effects())',
         '                    ed = VideoEdge();',
-        '                if (static_cast<VideoLayer *>(e.layer.get())->set_edge(ed, edge_fx_[0], edge_fx_[1])) {'
+        '                auto *video = static_cast<VideoLayer *>(e.layer.get());',
+        '                if (video->set_edge(ed, edge_fx_[0], edge_fx_[video->dictionary() ? 2 : 1])) {'
       ].join('\n'),
       [
         '                if (ed.on() && !edge_effects())',
         '                    ed.top = ed.bottom = ed.fade = ed.dim = ed.blur = 0;',
-        '                if (ed.has_mask() && !mask_effects())',
+        '                auto *video = static_cast<VideoLayer *>(e.layer.get());',
+        '                if (ed.has_mask() && (!mask_effects() || (video->dictionary() && !mask_fx_[2])))',
         '                    ed.mask_mode = 0;',
-        '                if (static_cast<VideoLayer *>(e.layer.get())->set_edge(ed, edge_fx_[0], edge_fx_[1], mask_fx_[0], mask_fx_[1])) {'
+        '                if (video->set_edge(ed, edge_fx_[0], edge_fx_[video->dictionary() ? 2 : 1], mask_fx_[0], mask_fx_[video->dictionary() ? 2 : 1])) {'
       ].join('\n'),
       'src/compositor.cpp arrange'
     );

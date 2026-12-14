@@ -157,9 +157,9 @@ function testActivateNoOpWhenWazeAbsent() {
 
 function testAppRequiresAndSchema2Catalog() {
   const appJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'apps', 'id7_cockpit_plus', 'app.json'), 'utf8'));
-  assert.strictEqual(appJson.requires['cluster-render'], '2.9.18');
-  assert.strictEqual(appJson.requires['waze-on-cluster'], '2.9.8');
-  assert.strictEqual(appJson.requires['cockpit-fullview'], '1.2.0');
+  assert.strictEqual(appJson.requires['cluster-render'], '2.9.19');
+  assert.strictEqual(appJson.requires['waze-on-cluster'], '2.9.9');
+  assert.strictEqual(appJson.requires['cockpit-fullview'], '1.2.1');
 
   const dryRes = childProcess.execFileSync(
     process.execPath,
@@ -226,7 +226,7 @@ function testFullviewUpstreamPatcherAndExtraCatalog() {
     '    bool operator!=(const VideoEdge &o) const { return !(*this == o); }',
     '};',
     'extern const char *const kEdgeAtlasFragmentShader;',
-    'extern const char *const kEdgeBlockFragmentShader;',
+    'std::string edge_block_shader(bool indexed);',
     'bool set_edge(const VideoEdge &e, int atlas_effect, int block_effect);',
     '    void make_edge_quads();',
     '    void drop_edge_quads();'
@@ -248,6 +248,7 @@ function testFullviewUpstreamPatcherAndExtraCatalog() {
     '    const float size[2] = {(float)p_.w, (float)p_.h}, zero = 0.0f;',
     '    block_quad_ = g->quad(block_effect_, drawn_params().rect);',
     '    return block_quad_ && g->turn(block_quad_, drawn_params().turn()) && g->texture(block_quad_, "u_image", block_buf_[0]) &&',
+    '           (!dictionary_ || g->uniform(block_quad_, "u_indexed", &zero, 1)) &&',
     '           g->uniform(block_quad_, "u_size", size, 2) && g->uniform(block_quad_, "u_opacity", &zero, 1) &&',
     '           g->show(block_quad_, false) && g->order(block_quad_, order_ + 1);',
     '}',
@@ -280,7 +281,7 @@ function testFullviewUpstreamPatcherAndExtraCatalog() {
     '    set_opacity();'
   ].join('\n'), 'utf8');
   fs.writeFileSync(path.join(crDir, 'src', 'compositor.h'), [
-    '    int edge_fx_[2] = {0, 0};   /* kEdgeAtlasFragmentShader, kEdgeBlockFragmentShader; 0: no edges */',
+    '    int edge_fx_[3] = {};   /* atlas, direct blocks, indexed blocks */',
     '    bool edge_tried_ = false;',
     '    bool edge_effects();'
   ].join('\n'), 'utf8');
@@ -291,7 +292,8 @@ function testFullviewUpstreamPatcherAndExtraCatalog() {
     '}',
     '                if (ed.on() && !edge_effects())',
     '                    ed = VideoEdge();',
-    '                if (static_cast<VideoLayer *>(e.layer.get())->set_edge(ed, edge_fx_[0], edge_fx_[1])) {',
+    '                auto *video = static_cast<VideoLayer *>(e.layer.get());',
+    '                if (video->set_edge(ed, edge_fx_[0], edge_fx_[video->dictionary() ? 2 : 1])) {',
     'if (!h.shown || !h.edge.on() || x0 < h.rect.x',
     'return lh && lh->host.edge.on() ? clamped(lh->host.edge) : VideoEdge();'
   ].join('\n'), 'utf8');
@@ -337,9 +339,9 @@ function testFullviewUpstreamPatcherAndExtraCatalog() {
   );
 
   const res = patchIdriveApps(idriveRoot);
-  assert.strictEqual(res.clusterRenderVersion, '2.9.18');
-  assert.strictEqual(res.wazeOnClusterVersion, '2.9.8');
-  assert.strictEqual(res.robertnWazeAppVersion, '0.7.1');
+  assert.strictEqual(res.clusterRenderVersion, '2.9.19');
+  assert.strictEqual(res.wazeOnClusterVersion, '2.9.9');
+  assert.strictEqual(res.robertnWazeAppVersion, '0.7.2');
   assert.strictEqual(fs.readFileSync(path.join(crDir, 'kit', 'yuv_atlas.cpp'), 'utf8'), origAtlas, 'kit/yuv_atlas.cpp must stay untouched for upstream TraceGpu shader hash parity');
   assert.strictEqual(fs.readFileSync(path.join(crDir, 'kit', 'block_pack.cpp'), 'utf8'), origBlock, 'kit/block_pack.cpp must stay untouched for upstream TraceGpu shader hash parity');
   assert.ok(fs.readFileSync(path.join(crDir, 'src', 'video_layer.h'), 'utf8').includes('kMaskAtlasFragmentShader'));
@@ -357,8 +359,8 @@ function testFullviewUpstreamPatcherAndExtraCatalog() {
   assert.ok(fs.readFileSync(path.join(crDir, 'src', 'server.cpp'), 'utf8').includes('"host_mask"'));
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(crDir, 'component.json'), 'utf8')).uninstallable, true);
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(wocDir, 'component.json'), 'utf8')).uninstallable, true);
-  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(wocAppDir, 'package', 'package.json'), 'utf8')).version, '0.7.1');
-  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(wocAppDir, 'mgu-app.json'), 'utf8')).version, '0.7.1');
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(wocAppDir, 'package', 'package.json'), 'utf8')).version, '0.7.2');
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(wocAppDir, 'mgu-app.json'), 'utf8')).version, '0.7.2');
   assert.ok(fs.readFileSync(path.join(wocAppDir, 'src', 'waze_cluster_control.js'), 'utf8').includes("ps.res !== '1224x540'"));
   assert.ok(fs.readFileSync(path.join(wocAppDir, 'src', 'waze_cluster_control.js'), 'utf8').includes("ps.safe !== '630x428+296+30'"));
   assert.ok(fs.readFileSync(path.join(wocDir, 'patch', 'patchd.js'), 'utf8').includes("630x428+296+30"));
