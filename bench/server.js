@@ -17,6 +17,7 @@ const { execFileSync, fork } = require('child_process');
 const ROOT_DIR = path.resolve(__dirname, '..');
 const BUILD_SCRIPT = path.join(ROOT_DIR, 'vendor', 'cauliflowermossgrape-idrive7-apps', 'kit', 'tools', 'build.py');
 const visible = require(path.join(ROOT_DIR, 'shared', 'visible'));
+const { renderPreviewLayers } = require(path.join(__dirname, 'cards_pro_preview'));
 
 const APP_ID = 'id7_cockpit_plus';
 const HTTP_PORT = Number(process.env.PORT || 8078);
@@ -43,6 +44,41 @@ let latestTelemetry = null;
 let activeHost = null;
 let bezelFeatherPx = 168;
 let rpcErrorCount = 0;
+let lastCardsProPreviewSig = '';
+
+function syncCardsProPreview(vals) {
+    const v = vals || {};
+    const on = v.enabled !== false && Boolean(v.amapCardsPro);
+    const mapMode = v.mapHostMode || 'fullview_dials';
+    const target = (mapMode === 'native' || mapMode === 'center_panel' || mapMode === 'off') ? 'map' : 'panel';
+    const pos = v.amapCardsProPos === 'right' ? 'right' : 'top';
+    const theme = v.glassTheme || 'auto';
+    const hour = new Date().getHours();
+    const isDaylight = theme === 'day' ? true : (theme === 'night' ? false : (hour >= 7 && hour < 19));
+    const sig = on ? ('1|' + target + '|' + pos + '|' + (isDaylight ? 'D' : 'N')) : '0';
+    if (sig === lastCardsProPreviewSig) return;
+    lastCardsProPreviewSig = sig;
+    Array.from(activeLayers.keys()).forEach((k) => {
+        if (k.indexOf('cards_pro:') === 0) activeLayers.delete(k);
+    });
+    if (on) {
+        try {
+            const layers = renderPreviewLayers({ isDaylight, target, pos });
+            layers.forEach((l) => {
+                activeLayers.set(l.key, l);
+            });
+            pushSse({ t: 'scene', layers: serializeScene(), pixels: allocatedBytes() });
+            layers.forEach((l) => {
+                pushSse({ t: 'px', key: l.key, iw: l.iw, ih: l.ih, x: 0, y: 0, w: l.iw, h: l.ih });
+            });
+            emitLog('info', 'cards-pro preview rendered (' + layers.length + ' cards, target=' + target + ', ' + (isDaylight ? 'day' : 'night') + ')');
+            return;
+        } catch (e) {
+            emitLog('error', 'cards-pro preview failed: ' + (e.message || e));
+        }
+    }
+    pushSse({ t: 'scene', layers: serializeScene(), pixels: allocatedBytes() });
+}
 
 function emitLog(level, message) {
     console.log('[bench] ' + (level !== 'info' ? level.toUpperCase() + ' ' : '') + message);
@@ -305,7 +341,7 @@ function launchWorker() {
     workerProc.on('message', (msg) => {
         if (!msg) return;
         if (msg.t === 'status') { latestStatusText = msg.s; pushSse({ t: 'status', s: latestStatusText }); }
-        else if (msg.t === 'settings') { latestSettings = msg; pushSse(msg); }
+        else if (msg.t === 'settings') { latestSettings = msg; pushSse(msg); syncCardsProPreview(msg.values); }
         else if (msg.t === 'telemetry') { latestTelemetry = msg.v; pushSse(msg); }
         else if (msg.t === 'log') { emitLog(msg.level || 'info', msg.s); }
     });

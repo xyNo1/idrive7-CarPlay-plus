@@ -417,6 +417,7 @@
         "mapBezelFeather",
         "mapBezelFeatherCustomPx",
         "amapCardsPro",
+        "amapCardsProPos",
         "glassTheme",
         "clusterTurnCard",
         "turnCardPosition",
@@ -1671,6 +1672,22 @@
       "label": "AMAP / Baidu screen-capture cards (Cards Pro)",
       "type": "bool",
       "default": false
+    },
+    {
+      "key": "amapCardsProPos",
+      "label": "Cards Pro fullview position",
+      "type": "choice",
+      "default": "top",
+      "options": [
+        [
+          "top",
+          "Top center (default, keeps right BC)"
+        ],
+        [
+          "right",
+          "Right gauge area (Cards Pro stock)"
+        ]
+      ]
     },
     {
       "key": "glassTheme",

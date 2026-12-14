@@ -184,12 +184,16 @@ function createBackgroundRuntime(bg) {
 
     function syncCardsProControl() {
         const want = Boolean(settings.get('enabled') !== false && settings.get('amapCardsPro'));
-        if (lastCardsCtlVal === want) return;
-        lastCardsCtlVal = want;
+        const mapMode = settings.get('mapHostMode') || 'fullview_dials';
+        const wantTarget = (mapMode === 'native' || mapMode === 'center_panel' || mapMode === 'off') ? 'map' : 'panel';
+        const wantPos = settings.get('amapCardsProPos') === 'right' ? 'right' : 'top';
+        const sig = (want ? '1' : '0') + '|' + wantTarget + '|' + wantPos;
+        if (lastCardsCtlVal === sig) return;
+        lastCardsCtlVal = sig;
         try {
             const dir = path.dirname(cardsCtlPath);
             if (fs.existsSync(dir)) {
-                fs.writeFileSync(cardsCtlPath, JSON.stringify({ enabled: want, ts: Date.now() }));
+                fs.writeFileSync(cardsCtlPath, JSON.stringify({ enabled: want, target: wantTarget, pos: wantPos, ts: Date.now() }));
             }
         } catch (e) { /* best effort on tmpfs */ }
     }

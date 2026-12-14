@@ -72,6 +72,12 @@ const appearance = {
     eta: { width: etaSize.w, height: etaSize.h, radius: 18, inset: 72,
         map: { x: 259, y: 422, ...etaSize }, panel: { x: 675, y: 558, ...etaSize } }
 };
+// Cockpit+ 全屏模式（panel 1920x720）顶部/底部居中坐标，与右侧 BC 卡片及 GEAR_WIN 零冲突
+const COCKPIT_PANEL_RECTS = {
+    turn: { x: 750, y: 16, w: 420, h: 106 },
+    subturn: { x: 750, y: 126, w: 420, h: 52 },
+    eta: { x: 690, y: 630, w: 540, h: 40 }
+};
 // subturn 必须用同一个对象引用返回（只更新坐标）：present() 靠对象身份判断是否复用图层，
 // 若每帧新建对象，它会一直以为"换了张卡"而永远不真正创建图层。
 // 分屏 / 全屏各一个稳定对象：切换布局时对象身份变化，副卡片和主卡一起「防抖重置」，保证同进同出。
@@ -1883,17 +1889,23 @@ function run(continuous = process.argv.includes('--continuous')) {
     const ctlPath = process.env.COCKPIT_CARDS_CTL || '';
     const dayOutPath = process.env.COCKPIT_CARDS_DAY || '';
     let ctlEnabled = !ctlPath;
+    let ctlTarget = '';
+    let ctlPos = 'top';
     let ctlWatcher = null;
     let lastDayPub = null;
     let lastDayPubAt = 0;
 
     function readControl() {
-        if (!ctlPath) { ctlEnabled = true; return; }
+        if (!ctlPath) { ctlEnabled = true; ctlTarget = ''; ctlPos = 'right'; return; }
         try {
             const raw = JSON.parse(fs.readFileSync(ctlPath, 'utf8'));
             ctlEnabled = Boolean(raw && raw.enabled === true);
+            ctlTarget = (raw && (raw.target === 'panel' || raw.target === 'map')) ? raw.target : '';
+            ctlPos = (raw && raw.pos === 'right') ? 'right' : 'top';
         } catch (_) {
             ctlEnabled = false;
+            ctlTarget = '';
+            ctlPos = 'top';
         }
     }
 
@@ -1915,10 +1927,12 @@ function run(continuous = process.argv.includes('--continuous')) {
             const ctlBase = require('path').basename(ctlPath);
             ctlWatcher = fs.watch(ctlDir, (evt, fn) => {
                 if (!fn || fn === ctlBase) {
-                    const prev = ctlEnabled;
+                    const prevOn = ctlEnabled;
+                    const prevTarget = ctlTarget;
+                    const prevPos = ctlPos;
                     readControl();
-                    if (prev !== ctlEnabled) {
-                        if (!ctlEnabled) hide();
+                    if (prevOn !== ctlEnabled || prevTarget !== ctlTarget || prevPos !== ctlPos) {
+                        hide();
                         check();
                     }
                 }
@@ -1931,7 +1945,9 @@ function run(continuous = process.argv.includes('--continuous')) {
             if (!ctlWatcher) readControl();
             if (!ctlEnabled) return '';
         }
-        const target = activeMap();
+        const rawTarget = activeMap();
+        if (!rawTarget) return '';
+        const target = (ctlPath && ctlTarget) ? ctlTarget : rawTarget;
         return cr.ready && shown.has(target) ? target : '';
     }
 
@@ -1977,8 +1993,12 @@ function run(continuous = process.argv.includes('--continuous')) {
         }
         layer.sig = sig;
         if (!layer.ref) {
-            layer.ref = cr.image(Object.assign({ target, klass: 'overlay', z: 6, visible: false,
-                contend: false, iw: style.width, ih: style.height }, style[target]));
+            const rect = (ctlPath && target === 'panel' && ctlPos !== 'right' && COCKPIT_PANEL_RECTS[name])
+                ? COCKPIT_PANEL_RECTS[name]
+                : style[target];
+            const zOrder = (ctlPath && target === 'panel') ? 22 : 6;
+            layer.ref = cr.image(Object.assign({ target, klass: 'overlay', z: zOrder, visible: false,
+                contend: false, iw: style.width, ih: style.height }, rect));
             if (!layer.ref) {
                 layer.retryAt = Date.now() + RENDER_RETRY_INTERVAL;
                 return;
@@ -2177,7 +2197,7 @@ function run(continuous = process.argv.includes('--continuous')) {
     console.log(continuous ? 'dashboard cards running continuously' : 'dashboard card trial ready');
 }
 
-module.exports = { appearance, renderCard, findCards, acquirePixels, cardSignature, inkDiffRatio, shouldHoldVisualJump, buildLayoutFmtKey };
+module.exports = { appearance, COCKPIT_PANEL_RECTS, renderCard, findCards, acquirePixels, cardSignature, inkDiffRatio, shouldHoldVisualJump, buildLayoutFmtKey };
 if (require.main === module) {
     // 热更新：源文件被 replace 时自动退出，systemd(Restart=always) 立刻用新代码重启，免手动 restart。
     try {

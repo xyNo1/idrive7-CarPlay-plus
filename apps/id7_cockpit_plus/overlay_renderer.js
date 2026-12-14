@@ -1811,7 +1811,7 @@ class OverlayRenderer {
                 const spRect = resolveWidgetRect(layoutState, 'speed', spCustom ? SPEED_BASE : spScaledBase, cx + spNx, cy + spNy, {
                     minX: 140, maxX: 1780 - spScaledBase.w, minY: 40, maxY: 580 - spScaledBase.h,
                 });
-                const spdFmt = formatSpeed(t.speedKmh, units, s.speedDisplayOffset);
+                const spdFmt = this._stabilizeSpeed(formatSpeed(t.speedKmh, units, s.speedDisplayOffset), now);
                 const spCfg = layoutState.widgets.speed || spdBaseDef;
                 const showSpdUnit = spCfg.showUnit !== false;
                 const effFontSz = spCustom ? (spCfg.fontSize || 84) : clamp(Math.round((spCfg.fontSize || 84) * speedScale), 48, 112);
@@ -3592,12 +3592,52 @@ class OverlayRenderer {
         return true;
     }
 
-    renderSpeedFast(speedKmh, units, settingsObj) {
+    /**
+     * Schmitt-trigger hysteresis + reverse-glitch guard for cluster speedometer.
+     * Eliminates rapid 1 km/h digit chatter (e.g. 62 <-> 63 around 62.50) while keeping
+     * zero lag on real acceleration, braking, and standstill.
+     */
+    _stabilizeSpeed(spdFmt, nowMs) {
+        if (!spdFmt || typeof spdFmt.raw !== 'number' || !isFinite(spdFmt.raw)) {
+            this._speedStab = null;
+            return spdFmt;
+        }
+        const now = typeof nowMs === 'number' && isFinite(nowMs) ? nowMs : Date.now();
+        const raw = spdFmt.raw;
+        const rounded = Math.max(0, Math.round(raw));
+        const st = this._speedStab;
+        if (!st || st.unit !== spdFmt.unit || raw === 0 || st.num === 0) {
+            this._speedStab = { num: rounded, unit: spdFmt.unit, dir: 0, lastFlipAt: now };
+            return Object.assign({}, spdFmt, { value: String(rounded) });
+        }
+        const prev = st.num;
+        const diff = raw - prev;
+        // Deadband +/- 0.75 around current integer prevents boundary chatter at x.50
+        if (Math.abs(diff) < 0.75) {
+            return Object.assign({}, spdFmt, { value: String(prev) });
+        }
+        const next = rounded;
+        if (next === prev) {
+            return Object.assign({}, spdFmt, { value: String(prev) });
+        }
+        const nextDir = next > prev ? 1 : -1;
+        // Suppress rapid 1-unit reverse bounce within 350ms unless speed moved decisively (>= 1.25)
+        if (st.dir !== 0 && nextDir !== st.dir && Math.abs(next - prev) === 1 &&
+            Math.abs(diff) < 1.25 && (now - st.lastFlipAt) < 350) {
+            return Object.assign({}, spdFmt, { value: String(prev) });
+        }
+        st.num = next;
+        st.dir = nextDir;
+        st.lastFlipAt = now;
+        return Object.assign({}, spdFmt, { value: String(next) });
+    }
+
+    renderSpeedFast(speedKmh, units, settingsObj, nowMs) {
         const ctx = this._lastSpeedCtx;
         if (!ctx || !ctx.show || !this.lastSummary || !this.lastSummary.panelAllowed) return false;
         const s = settingsObj || {};
         if (s.enabled === false) return false;
-        const spdFmt = formatSpeed(speedKmh, units, s.speedDisplayOffset);
+        const spdFmt = this._stabilizeSpeed(formatSpeed(speedKmh, units, s.speedDisplayOffset), nowMs);
         if (spdFmt.value === ctx.valStr) return false;
         ctx.valStr = spdFmt.value;
 

@@ -3917,10 +3917,23 @@ function inBox(x, y, box) {
 
         const pxAfterInit = gpuOps.pixels.length;
         // Fast speed update sends setText only -> ZERO pixel uploads!
-        assert.strictEqual(rGpu.renderSpeedFast(90, unitsMod.METRIC_PRESET, cfgGpu), true); // 90*1.025+1.5 = 93.75 -> 94
+        assert.strictEqual(rGpu.renderSpeedFast(90, unitsMod.METRIC_PRESET, cfgGpu, 2210), true); // 90*1.025+1.5 = 93.75 -> 94
         assert.strictEqual(gpuOps.pixels.length, pxAfterInit, 'GPU text speed update must transmit ZERO bitmap pixels');
         assert.strictEqual(gpuOps.setTexts.length, 2);
         assert.strictEqual(gpuOps.setTexts[1].text, '94');
+
+        // Speed hysteresis prevents 62 <-> 63 chatter around 62.50 while keeping standstill immediate
+        const cfgNoOff = Object.assign({}, cfgGpu, { speedDisplayOffset: '0' });
+        assert.strictEqual(rGpu.renderSpeedFast(62.0, unitsMod.METRIC_PRESET, cfgNoOff, 3000), true);
+        assert.strictEqual(rGpu._lastSpeedCtx.valStr, '62');
+        assert.strictEqual(rGpu.renderSpeedFast(62.55, unitsMod.METRIC_PRESET, cfgNoOff, 3400), false, 'Within +0.75 deadband must hold 62');
+        assert.strictEqual(rGpu.renderSpeedFast(62.76, unitsMod.METRIC_PRESET, cfgNoOff, 3500), true, 'Crossing +0.75 must advance to 63');
+        assert.strictEqual(rGpu._lastSpeedCtx.valStr, '63');
+        assert.strictEqual(rGpu.renderSpeedFast(62.20, unitsMod.METRIC_PRESET, cfgNoOff, 3580), false, 'Reverse bounce within 350ms must hold 63');
+        assert.strictEqual(rGpu.renderSpeedFast(62.20, unitsMod.METRIC_PRESET, cfgNoOff, 3900), true, 'After 350ms and -0.80 drop must update to 62');
+        assert.strictEqual(rGpu._lastSpeedCtx.valStr, '62');
+        assert.strictEqual(rGpu.renderSpeedFast(0.0, unitsMod.METRIC_PRESET, cfgNoOff, 4000), true, 'Standstill must drop to 0 immediately');
+        assert.strictEqual(rGpu._lastSpeedCtx.valStr, '0');
 
         // Switching font style drops text layers BEFORE dropping font + shadowFont refs
         rGpu.render(model, Object.assign({}, cfgGpu, { speedFontStyle: 'oem' }), 2250);

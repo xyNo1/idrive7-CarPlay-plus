@@ -244,8 +244,8 @@ function formatPress(bar, signed, units) {
 
 function formatSpeed(kmh, units, offsetOpt) {
     const u = (units && units.speedUnit === 'kmh') ? 'km/h' : 'mph';
-    if (typeof kmh !== 'number' || !isFinite(kmh)) return { value: '--', unit: u };
-    if (kmh < 0.8) return { value: '0', unit: u };
+    if (typeof kmh !== 'number' || !isFinite(kmh)) return { value: '--', unit: u, raw: null };
+    if (kmh < 0.8) return { value: '0', unit: u, raw: 0 };
     let v;
     if (offsetOpt === 'oem') {
         const adjKmh = kmh * 1.025 + 1.5;
@@ -255,7 +255,8 @@ function formatSpeed(kmh, units, offsetOpt) {
         const delta = (isFinite(rawDelta)) ? Math.max(-5, Math.min(10, rawDelta)) : 0;
         v = (u === 'mph' ? kmh * MI_PER_KM : kmh) + delta;
     }
-    return { value: String(Math.max(0, Math.round(v))), unit: u };
+    const clamped = Math.max(0, v);
+    return { value: String(Math.round(clamped)), unit: u, raw: clamped };
 }
 
 function formatPowerKw(kw) {
