@@ -15,12 +15,12 @@ const path = require('path');
 
 const UPSTREAM_PINS = {
   idriveAppsRepo: 'robertnisipeanu/idrive-apps',
-  idriveAppsCommit: '2cafdd6c2b0343fd492184998249166f24906e82',
+  idriveAppsCommit: '4709af7d2d6bd7dfa6f348548f699338619dfc25',
   mguStoreRepo: 'robertnisipeanu/mgu-store',
   mguStoreCommit: '37702a880f1ed5fd346f4c944127fb276920be9c',
   clusterRenderVersion: '2.9.19',
   wazeOnClusterVersion: '2.9.9',
-  robertnWazeAppVersion: '0.7.2',
+  robertnWazeAppVersion: '0.7.3',
   mguRenderVersion: '0.6.26'
 };
 

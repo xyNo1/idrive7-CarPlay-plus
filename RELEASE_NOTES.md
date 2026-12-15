@@ -3,8 +3,8 @@
 ### 套件版本
 - `id7_cockpit_plus`：**1.0.12**
 - `cluster-render`：**2.9.19**（基于上游 `0.9.7`）
-- `waze-on-cluster`：**2.9.9**（基于上游 `0.16.6`，依赖 `mgu-deploy >= 0.8.35`）
-- `robertn_waze_cluster`：**0.7.2**
+- `waze-on-cluster`：**2.9.9**（基于上游 `0.16.7`，依赖 `mgu-deploy >= 0.8.35`）
+- `robertn_waze_cluster`：**0.7.3**（基于上游 `0.7.2`，支持原车导航自动让位）
 - `cockpit-fullview`：**1.2.1**
 
 ### 本次核心更新
