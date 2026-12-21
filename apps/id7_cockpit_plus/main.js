@@ -193,7 +193,10 @@ function createBackgroundRuntime(bg) {
         try {
             const dir = path.dirname(cardsCtlPath);
             if (fs.existsSync(dir)) {
-                fs.writeFileSync(cardsCtlPath, JSON.stringify({ enabled: want, target: wantTarget, pos: wantPos, ts: Date.now() }));
+                const tmp = cardsCtlPath + '.tmp';
+                fs.writeFileSync(tmp, JSON.stringify({ enabled: want, target: wantTarget, pos: wantPos, ts: Date.now() }));
+                try { fs.chmodSync(tmp, 0o644); } catch (_) {}
+                fs.renameSync(tmp, cardsCtlPath);
             }
         } catch (e) { /* best effort on tmpfs */ }
     }

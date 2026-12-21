@@ -1766,12 +1766,20 @@ function renderEta(frame, card, daylight, target, out) {
     return pixels;
 }
 
-function activeMap() {
+function activeMap(statusPath) {
     try {
-        if (Date.now() - fs.statSync(STATUS).mtimeMs > MAX_AGE) return '';
-        const s = JSON.parse(fs.readFileSync(STATUS, 'utf8'));
-        if (s.dm_navigation === true && s.enabled === true && s.cluster_enabled === true &&
-            s.state === 'showing' && (s.target === 'map' || s.target === 'panel')) return s.target;
+        const p = statusPath || STATUS;
+        const s = JSON.parse(fs.readFileSync(p, 'utf8'));
+        if (!s || s.state !== 'showing' || (s.target !== 'map' && s.target !== 'panel')) return '';
+        // Open-source waze-on-cluster (0.14..0.16+): writes status.json only on state change
+        // with {"ev":"status","state":"showing","target":"map","cluster":1,"hosted":1,...}
+        if (s.ev === 'status' || s.cluster !== undefined) {
+            if (s.cluster === 1 || s.cluster === true) return s.target;
+            return '';
+        }
+        // Legacy status.json format fallback (requires fresh mtime)
+        if (Date.now() - fs.statSync(p).mtimeMs > MAX_AGE) return '';
+        if (s.dm_navigation === true && s.enabled === true && s.cluster_enabled === true) return s.target;
     } catch (_) { /* Status is absent while the projection service stops. */ }
     return '';
 }
@@ -1916,7 +1924,10 @@ function run(continuous = process.argv.includes('--continuous')) {
         lastDayPub = isDay;
         lastDayPubAt = now;
         try {
-            fs.writeFileSync(dayOutPath, JSON.stringify({ day: Boolean(isDay), ts: now }));
+            const tmp = dayOutPath + '.tmp';
+            fs.writeFileSync(tmp, JSON.stringify({ day: Boolean(isDay), ts: now }));
+            try { fs.chmodSync(tmp, 0o644); } catch (_) {}
+            fs.renameSync(tmp, dayOutPath);
         } catch (_) { /* best effort on tmpfs */ }
     }
 
@@ -2197,7 +2208,7 @@ function run(continuous = process.argv.includes('--continuous')) {
     console.log(continuous ? 'dashboard cards running continuously' : 'dashboard card trial ready');
 }
 
-module.exports = { appearance, COCKPIT_PANEL_RECTS, renderCard, findCards, acquirePixels, cardSignature, inkDiffRatio, shouldHoldVisualJump, buildLayoutFmtKey };
+module.exports = { appearance, COCKPIT_PANEL_RECTS, activeMap, renderCard, findCards, acquirePixels, cardSignature, inkDiffRatio, shouldHoldVisualJump, buildLayoutFmtKey };
 if (require.main === module) {
     // 热更新：源文件被 replace 时自动退出，systemd(Restart=always) 立刻用新代码重启，免手动 restart。
     try {

@@ -994,7 +994,7 @@ function inBox(x, y, box) {
             if (prevIpc !== undefined) process.env.CLUSTER_INFO_DIR = prevIpc; else delete process.env.CLUSTER_INFO_DIR;
             if (prevSock !== undefined) process.env.COCKPIT_PLUS_SOCKET = prevSock; else delete process.env.COCKPIT_PLUS_SOCKET;
             if (prevBench !== undefined) process.env.COCKPIT_PLUS_BENCH = prevBench; else delete process.env.COCKPIT_PLUS_BENCH;
-            fs.rmSync(tmpDir, { recursive: true, force: true });
+            try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (e) { /* Windows open font fd */ }
         }
     });
 
@@ -3312,8 +3312,8 @@ function inBox(x, y, box) {
         assert.strictEqual(appSpec.title, 'Cockpit+');
         assert.strictEqual(appSpec.loggingId, 'OA7C');
         assert.strictEqual(appSpec.requires && appSpec.requires['cluster-render'], '2.9.19');
-        assert.strictEqual(appSpec.requires && appSpec.requires['waze-on-cluster'], '2.9.9');
-        assert.strictEqual(appSpec.requires && appSpec.requires['cockpit-fullview'], '1.2.1');
+        assert.strictEqual(appSpec.requires && appSpec.requires['waze-on-cluster'], '2.9.10');
+        assert.strictEqual(appSpec.requires && appSpec.requires['cockpit-fullview'], '1.2.2');
         assert(!appSpec.npmFiles, 'jpeg_decoder.js must be bundled directly without npmFiles');
         assert(fs.existsSync(path.join(APP_DIR, 'jpeg_decoder.js')));
 

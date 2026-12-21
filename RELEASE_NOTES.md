@@ -1,11 +1,23 @@
-## Cockpit+ v1.0.12 (BMW iDrive 7 FullView 1224×540)
+## Cockpit+ v1.0.13 (BMW iDrive 7 FullView 1632×720 @ 207×92mm)
 
 ### 套件版本
-- `id7_cockpit_plus`：**1.0.12**
+- `id7_cockpit_plus`：**1.0.13**
 - `cluster-render`：**2.9.19**（基于上游 `0.9.7`）
-- `waze-on-cluster`：**2.9.9**（基于上游 `0.16.7`，依赖 `mgu-deploy >= 0.8.35`）
-- `robertn_waze_cluster`：**0.7.3**（基于上游 `0.7.2`，支持原车导航自动让位）
-- `cockpit-fullview`：**1.2.1**
+- `waze-on-cluster`：**2.9.10**（基于上游 `0.16.7`，`1632×720 @ 207×92mm` ~200 PPI `@2x`，依赖 `mgu-deploy >= 0.8.35`）
+- `robertn_waze_cluster`：**0.7.4**（基于上游 `0.7.2`，支持原车导航自动让位）
+- `cockpit-fullview`：**1.2.2**
+
+### 本次核心更新与修复
+- **全屏地图比例尺缩小 + 视野扩大 78%**：
+  - 推流升级为 **`1632×720` + 物理尺寸 `207×92mm`（~200 PPI `@2x`，逻辑画布 `816×360 pt`）+ 居中安全区 `560x500+536+110`**，车机 1:1 像素渲染不拉伸，配合上游 `0.9.7 / 0.16.7` 字典压缩与源头 30fps 限速兼顾广阔视野与流畅度。
+- **Disk-Backed TTF 磁盘按需读字体（省 ~10MB 常驻内存）**：
+  - `cjk_gothic.pack` 与车机 `BMWTARG.ttf / BMWTALG.ttf` 改为仅常驻紧凑索引表、按需 `fs.readSync` 读取单个字形轮廓 + 700 字 LRU 缓存，显著降低 OAP 进程内存占用。
+- **BDC 休眠防唤醒保护（`BDC sleep guard`）**：
+  - 监听 `VehicleCondition / vehicleConditionNoCrc` 与主机 `Lifecycle` 电源状态，锁车离车或进入休眠后在 UDS 底层硬拦截所有诊断请求，杜绝熄火唤醒 BDC 导致电瓶放电警告。
+- **修复实车开启 Cards Pro（高德/百度截屏导航卡）后不显示的根因**：
+  1. 适配开源 `waze-on-cluster 0.16.x` 的 `status.json` 格式（`{"ev":"status","state":"showing","target":"map","cluster":1,"hosted":1}`），不再依赖旧版闭源字段 `dm_navigation / enabled / cluster_enabled`；
+  2. 移除对开源 `status.json` 的 10 秒 `mtime` 过期误杀（新版 `waze-on-cluster` 仅在状态变化时重写 `status.json`）；
+  3. `/dev/shm/cockpit-cards-pro.json` 与 `/dev/shm/cockpit-cards-day.json` 改为原子写入 + 显式 `0644` 权限，避免 OAP 进程与 `hmi_5000` 跨用户读权限问题。
 
 ### 本次核心更新
 1. **同步更上游 `robertnisipeanu/idrive-apps` 最新稳定底座（`cluster-render 0.9.7` + `waze-on-cluster 0.16.6`）**

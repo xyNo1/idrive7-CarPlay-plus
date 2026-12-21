@@ -19,8 +19,8 @@ const UPSTREAM_PINS = {
   mguStoreRepo: 'robertnisipeanu/mgu-store',
   mguStoreCommit: '37702a880f1ed5fd346f4c944127fb276920be9c',
   clusterRenderVersion: '2.9.19',
-  wazeOnClusterVersion: '2.9.9',
-  robertnWazeAppVersion: '0.7.3',
+  wazeOnClusterVersion: '2.9.10',
+  robertnWazeAppVersion: '0.7.4',
   mguRenderVersion: '0.6.26'
 };
 
@@ -698,6 +698,35 @@ function patchHostVideoMask(crDir) {
   }
 }
 
+function patchCarplayPhysicalSize(wocDir) {
+  const cpPath = path.join(wocDir, 'patch', 'carplay_patch.js');
+  if (!fs.existsSync(cpPath)) return;
+  let cp = fs.readFileSync(cpPath, 'utf8');
+  if (cp.indexOf('COCKPIT_PROPORTIONAL_MM') === -1) {
+    cp = replaceExactOrThrow(
+      cp,
+      '    var g = { w: w, h: h, mmw: RES_DEFAULT.mmw, mmh: RES_DEFAULT.mmh, safew: d.safew, safeh: d.safeh, safex: d.safex, safey: d.safey };',
+      [
+        '    /* COCKPIT_PROPORTIONAL_MM: keep ~200 PPI at 1632x720 (207x92mm) so iOS renders @2x (816x360pt) instead of @3x */',
+        '    var mmw = (w === 1632 && h === 720) ? 207 : RES_DEFAULT.mmw;',
+        '    var mmh = (w === 1632 && h === 720) ? 92 : RES_DEFAULT.mmh;',
+        '    var g = { w: w, h: h, mmw: mmw, mmh: mmh, safew: d.safew, safeh: d.safeh, safex: d.safex, safey: d.safey };'
+      ].join('\n'),
+      'patch/carplay_patch.js resFor'
+    );
+    cp = replaceExactOrThrow(
+      cp,
+      '    var ours = g.mmw === RES_DEFAULT.mmw && g.mmh === RES_DEFAULT.mmh;',
+      [
+        '    var ours = (g.mmw === RES_DEFAULT.mmw && g.mmh === RES_DEFAULT.mmh) ||',
+        '        (g.w === 1632 && g.h === 720 && g.mmw === 207 && g.mmh === 92);'
+      ].join('\n'),
+      'patch/carplay_patch.js resState'
+    );
+    fs.writeFileSync(cpPath, cp, 'utf8');
+  }
+}
+
 function patchNativeMapZoom(wocDir) {
   const mfPath = path.join(wocDir, 'src', 'map_feed.cpp');
   if (!fs.existsSync(mfPath)) return;
@@ -763,21 +792,22 @@ function patchIdriveApps(rootDir) {
   crComp.uninstallable = true;
   fs.writeFileSync(crCompPath, JSON.stringify(crComp, null, 2) + '\n', 'utf8');
 
-  // 3. Configure waze-on-cluster defaults for balanced 1224x540 (34:15, -44% pixels vs 1632x720) @ 30fps
-  // with higher dirty_threshold & longer freeze_ms to prevent MGU->KOMBI4 bandwidth drops & phone overheating.
+  // 3. Configure waze-on-cluster defaults for crisp 1:1 1632x720 @ 207x92mm (~200 PPI @2x -> 816x360pt wide map FOV)
   const wocConfPath = path.join(wocDir, 'waze-on-cluster.conf');
   let wocConf = fs.readFileSync(wocConfPath, 'utf8');
-  wocConf = setIniLine(wocConf, 'tex_size', '1224x540');
+  wocConf = setIniLine(wocConf, 'tex_size', '1632x720');
   wocConf = setIniLine(wocConf, 'idle_ms', '600000');
   wocConf = setIniLine(wocConf, 'stall_ms', '60000');
   if (/^dirty_threshold\s*=/m.test(wocConf)) wocConf = setIniLine(wocConf, 'dirty_threshold', '8');
   if (/^freeze_ms\s*=/m.test(wocConf)) wocConf = setIniLine(wocConf, 'freeze_ms', '20000');
   fs.writeFileSync(wocConfPath, wocConf, 'utf8');
 
-  // 3b. Scale/crop unhosted 1224x540/1632x720 frame to crisp ~1.33x centered zoom in native 1088x480 mode
+  // 3b. Scale/crop unhosted 1632x720 frame to crisp ~1.33x centered zoom in native 1088x480 mode
   patchNativeMapZoom(wocDir);
+  // 3c. Scale CarPlay physical mm proportionally with 1632x720 (207x92mm) so iOS stays on @2x (816x360pt)
+  patchCarplayPhysicalSize(wocDir);
 
-  // 4. Patch patchd.js so --panel high defaults to 1224x540 when waze-on-cluster.conf sets tex_size = 1224x540
+  // 4. Patch patchd.js so --panel high defaults to 1632x720 + centered 280pt @2x safe area (560x500+536+110)
   // (Leaving mock unit tests without that conf expecting 1088x480 passing 100%)
   const patchdPath = path.join(wocDir, 'patch', 'patchd.js');
   let patchd = fs.readFileSync(patchdPath, 'utf8');
@@ -788,8 +818,8 @@ function patchIdriveApps(rootDir) {
       "        var cf = fs.existsSync('/var/opt/waze-on-cluster/current/waze-on-cluster.conf')",
       "            ? '/var/opt/waze-on-cluster/current/waze-on-cluster.conf'",
       "            : '/var/opt/waze-on-cluster/waze-on-cluster.conf';",
-      "        if (fs.existsSync(cf) && /^\\s*tex_size\\s*=\\s*(?:1224x540|1632x720)\\b/m.test(fs.readFileSync(cf, 'utf8'))) {",
-      "            return ['--res', '1224x540', '--safe', '630x428+296+30'];",
+      "        if (fs.existsSync(cf) && /^\\s*tex_size\\s*=\\s*1632x720\\b/m.test(fs.readFileSync(cf, 'utf8'))) {",
+      "            return ['--res', '1632x720', '--safe', '560x500+536+110'];",
       '        }',
       '    } catch (e) {}',
       '    return [];',
@@ -827,7 +857,7 @@ function patchIdriveApps(rootDir) {
       patchd = replaceExactOrThrow(
         patchd,
         'var keep = rec && rec.enabled === true && Array.isArray(rec.args) && rec.args.length ? rec.args : null;',
-        "var keep = rec && rec.enabled === true && Array.isArray(rec.args) && rec.args.length ? rec.args.map(function (a) { if (a === '1632x720') return '1224x540'; if (a === '690x490+380+110' || a === '840x570+396+40') return '630x428+296+30'; return a; }) : null;",
+        "var keep = rec && rec.enabled === true && Array.isArray(rec.args) && rec.args.length ? rec.args.map(function (a) { if (a === '1224x540') return '1632x720'; if (a === '630x428+296+30' || a === '690x490+380+110' || a === '840x570+396+40') return '560x500+536+110'; return a; }) : null;",
         'patch/patchd.js keep migration'
       );
     }
@@ -881,23 +911,23 @@ function patchIdriveApps(rootDir) {
     fs.writeFileSync(wocRelPath, JSON.stringify(wocRel, null, 2) + '\n', 'utf8');
   }
 
-  // 6. Patch Maps on cluster UI (_outdated) so 1224x540 + 630x428+296+30 shows "Patched" instead of "Update needed"
+  // 6. Patch Maps on cluster UI (_outdated) so 1632x720 + 560x500+536+110 shows "Patched" instead of "Update needed"
   const wocCtrlPath = path.join(wocAppDir, 'src', 'waze_cluster_control.js');
   if (fs.existsSync(wocCtrlPath)) {
     let wocCtrl = fs.readFileSync(wocCtrlPath, 'utf8');
-    if (wocCtrl.indexOf("'1224x540'") === -1) {
+    if (wocCtrl.indexOf("'1632x720'") === -1) {
       if (wocCtrl.indexOf("(ps.res && ps.res !== SIZE) || ps.safe || ps.mapurl === 'outdated'") !== -1) {
         wocCtrl = replaceExactOrThrow(
           wocCtrl,
           "(ps.res && ps.res !== SIZE) || ps.safe || ps.mapurl === 'outdated'",
-          "(ps.res && ps.res !== SIZE && ps.res !== '1224x540' && ps.res !== '1632x720') || (ps.safe && ps.safe !== '630x428+296+30' && ps.safe !== '840x570+396+40') || ps.mapurl === 'outdated'",
+          "(ps.res && ps.res !== SIZE && ps.res !== '1632x720') || (ps.safe && ps.safe !== '560x500+536+110') || ps.mapurl === 'outdated'",
           'apps/robertn_waze_cluster/src/waze_cluster_control.js'
         );
       } else {
         wocCtrl = replaceExactOrThrow(
           wocCtrl,
           "(ps.res && ps.res !== SIZE) || (ps.safe && ps.safe !== SAFE) || ps.mapurl === 'no-eta'",
-          "(ps.res && ps.res !== SIZE && ps.res !== '1224x540' && ps.res !== '1632x720') || (ps.safe && ps.safe !== SAFE && ps.safe !== '630x428+296+30' && ps.safe !== '840x570+396+40') || ps.mapurl === 'no-eta'",
+          "(ps.res && ps.res !== SIZE && ps.res !== '1632x720') || (ps.safe && ps.safe !== SAFE && ps.safe !== '560x500+536+110') || ps.mapurl === 'no-eta'",
           'apps/robertn_waze_cluster/src/waze_cluster_control.js'
         );
       }
