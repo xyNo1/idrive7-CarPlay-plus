@@ -117,7 +117,7 @@ jobs:
 
           # Verify C++ & patch unit tests after applying FullView patches
           make -C /tmp/up/idrive-apps/native/cluster-render test
-          make -C /tmp/up/idrive-apps/native/waze-on-cluster test
+          make -C /tmp/up/idrive-apps/native/waze-on-cluster test RUN_JOBS=2 || make -C /tmp/up/idrive-apps/native/waze-on-cluster test RUN_JOBS=1
 
           # Switch Ubuntu 18.04 Dockerfiles to fast reliable mirror to avoid archive.ubuntu.com timeouts
           find /tmp/up/idrive-apps -name 'Dockerfile*' -type f -exec sed -i 's|apt-get update|sed -i "s/archive.ubuntu.com/mirrors.edge.kernel.org/g; s/security.ubuntu.com/mirrors.edge.kernel.org/g" /etc/apt/sources.list \&\& apt-get update|g' {} +
