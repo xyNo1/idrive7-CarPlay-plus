@@ -19,8 +19,8 @@ const UPSTREAM_PINS = {
   mguStoreRepo: 'robertnisipeanu/mgu-store',
   mguStoreCommit: '37702a880f1ed5fd346f4c944127fb276920be9c',
   clusterRenderVersion: '2.9.19',
-  wazeOnClusterVersion: '2.9.10',
-  robertnWazeAppVersion: '0.7.4',
+  wazeOnClusterVersion: '2.9.11',
+  robertnWazeAppVersion: '0.7.5',
   mguRenderVersion: '0.6.26'
 };
 
@@ -707,9 +707,24 @@ function patchCarplayPhysicalSize(wocDir) {
       cp,
       '    var g = { w: w, h: h, mmw: RES_DEFAULT.mmw, mmh: RES_DEFAULT.mmh, safew: d.safew, safeh: d.safeh, safex: d.safex, safey: d.safey };',
       [
-        '    /* COCKPIT_PROPORTIONAL_MM: keep ~200 PPI at 1632x720 (207x92mm) so iOS renders @2x (816x360pt) instead of @3x */',
-        '    var mmw = (w === 1632 && h === 720) ? 207 : RES_DEFAULT.mmw;',
-        '    var mmh = (w === 1632 && h === 720) ? 92 : RES_DEFAULT.mmh;',
+        '    /* COCKPIT_PROPORTIONAL_MM: configurable CarPlay scale at 1632x720 (default 1x=320x142mm ~130 PPI wide FOV; 2x=207x92mm ~200 PPI crisp) */',
+        '    var cockpitScale = (function () {',
+        '        try {',
+        "            if (fs.existsSync('/dev/shm/cockpit-carplay-scale')) {",
+        "                var sv = String(fs.readFileSync('/dev/shm/cockpit-carplay-scale', 'utf8')).trim();",
+        "                if (sv === '1x' || sv === '2x') return sv;",
+        '            }',
+        "            var sp = ['/var/opt/oap/apps/id7_cockpit_plus/data/settings.json', '/var/opt/oap/data/id7_cockpit_plus/settings.json'];",
+        '            for (var si = 0; si < sp.length; si++) {',
+        '                if (!fs.existsSync(sp[si])) continue;',
+        "                var sj = JSON.parse(fs.readFileSync(sp[si], 'utf8'));",
+        "                if (sj && (sj.carplayMapScale === '1x' || sj.carplayMapScale === '2x')) return sj.carplayMapScale;",
+        '            }',
+        '        } catch (e) {}',
+        "        return '1x';",
+        '    })();',
+        "    var mmw = (w === 1632 && h === 720) ? (cockpitScale === '2x' ? 207 : 320) : RES_DEFAULT.mmw;",
+        "    var mmh = (w === 1632 && h === 720) ? (cockpitScale === '2x' ? 92 : 142) : RES_DEFAULT.mmh;",
         '    var g = { w: w, h: h, mmw: mmw, mmh: mmh, safew: d.safew, safeh: d.safeh, safex: d.safex, safey: d.safey };'
       ].join('\n'),
       'patch/carplay_patch.js resFor'
@@ -719,7 +734,7 @@ function patchCarplayPhysicalSize(wocDir) {
       '    var ours = g.mmw === RES_DEFAULT.mmw && g.mmh === RES_DEFAULT.mmh;',
       [
         '    var ours = (g.mmw === RES_DEFAULT.mmw && g.mmh === RES_DEFAULT.mmh) ||',
-        '        (g.w === 1632 && g.h === 720 && g.mmw === 207 && g.mmh === 92);'
+        '        (g.w === 1632 && g.h === 720 && ((g.mmw === 207 && g.mmh === 92) || (g.mmw === 320 && g.mmh === 142)));'
       ].join('\n'),
       'patch/carplay_patch.js resState'
     );

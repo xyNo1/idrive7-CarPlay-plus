@@ -177,7 +177,9 @@ function createBackgroundRuntime(bg) {
 
     const cardsCtlPath = process.env.COCKPIT_CARDS_CTL || '/dev/shm/cockpit-cards-pro.json';
     const cardsDayPath = process.env.COCKPIT_CARDS_DAY || '/dev/shm/cockpit-cards-day.json';
+    const carplayScalePath = process.env.COCKPIT_CARPLAY_SCALE || '/dev/shm/cockpit-carplay-scale';
     let lastCardsCtlVal = null;
+    let lastCarplayScaleVal = null;
     let cardsDayState = { day: null, ts: 0 };
     let cardsDayWatcher = null;
     let lastDayPollAt = 0;
@@ -188,17 +190,31 @@ function createBackgroundRuntime(bg) {
         const wantTarget = (mapMode === 'native' || mapMode === 'center_panel' || mapMode === 'off') ? 'map' : 'panel';
         const wantPos = settings.get('amapCardsProPos') === 'right' ? 'right' : 'top';
         const sig = (want ? '1' : '0') + '|' + wantTarget + '|' + wantPos;
-        if (lastCardsCtlVal === sig) return;
-        lastCardsCtlVal = sig;
-        try {
-            const dir = path.dirname(cardsCtlPath);
-            if (fs.existsSync(dir)) {
-                const tmp = cardsCtlPath + '.tmp';
-                fs.writeFileSync(tmp, JSON.stringify({ enabled: want, target: wantTarget, pos: wantPos, ts: Date.now() }));
-                try { fs.chmodSync(tmp, 0o644); } catch (_) {}
-                fs.renameSync(tmp, cardsCtlPath);
-            }
-        } catch (e) { /* best effort on tmpfs */ }
+        if (lastCardsCtlVal !== sig) {
+            lastCardsCtlVal = sig;
+            try {
+                const dir = path.dirname(cardsCtlPath);
+                if (fs.existsSync(dir)) {
+                    const tmp = cardsCtlPath + '.tmp';
+                    fs.writeFileSync(tmp, JSON.stringify({ enabled: want, target: wantTarget, pos: wantPos, ts: Date.now() }));
+                    try { fs.chmodSync(tmp, 0o644); } catch (_) {}
+                    fs.renameSync(tmp, cardsCtlPath);
+                }
+            } catch (e) { /* best effort on tmpfs */ }
+        }
+        const scaleMode = settings.get('carplayMapScale') === '2x' ? '2x' : '1x';
+        if (lastCarplayScaleVal !== scaleMode) {
+            lastCarplayScaleVal = scaleMode;
+            try {
+                const sdir = path.dirname(carplayScalePath);
+                if (fs.existsSync(sdir)) {
+                    const stmp = carplayScalePath + '.tmp';
+                    fs.writeFileSync(stmp, scaleMode + '\n', 'utf8');
+                    try { fs.chmodSync(stmp, 0o644); } catch (_) {}
+                    fs.renameSync(stmp, carplayScalePath);
+                }
+            } catch (e) { /* best effort on tmpfs */ }
+        }
     }
 
     function refreshCardsDaylight() {
