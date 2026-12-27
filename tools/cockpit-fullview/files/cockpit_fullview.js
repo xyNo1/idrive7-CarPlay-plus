@@ -232,7 +232,6 @@ function repairClusterRenderConf(crDir, opts) {
 
   if (nextText !== origText || !hadLocalConf) {
     fs.writeFileSync(localConfPath, nextText, 'utf8');
-    fs.writeFileSync(path.join(crDir, 'boot-fullview.conf'), '52\n', 'utf8');
     tryRestartService('cluster-render.service', opts);
     return {
       changed: true,
@@ -240,13 +239,6 @@ function repairClusterRenderConf(crDir, opts) {
       repairedSlot: hasConflictSlot,
       configuredYield: true
     };
-  }
-  var bootPath = path.join(crDir, 'boot-fullview.conf');
-  var curBoot = fs.existsSync(bootPath) ? fs.readFileSync(bootPath, 'utf8').trim() : '';
-  if (curBoot !== '52') {
-    fs.writeFileSync(bootPath, '52\n', 'utf8');
-    tryRestartService('cluster-render.service', opts);
-    return { changed: true, configuredYield: true };
   }
   return { changed: false, reason: 'cluster-render.local.conf clean' };
 }
@@ -269,8 +261,8 @@ function restoreClusterRenderConf(crDir, opts) {
     safeUnlink(localConfPath);
     restored = true;
   }
-  safeUnlink(path.join(crDir, 'boot-fullview.conf'));
   safeUnlink(crStatePath);
+  safeUnlink(path.join(crDir, 'boot-fullview.conf'));
   if (restored) {
     tryRestartService('cluster-render.service', opts);
   }
@@ -278,20 +270,27 @@ function restoreClusterRenderConf(crDir, opts) {
 }
 
 function configureWazeFeatures(wocDir) {
-  // Clean up experimental hosted_vpp_scale / always_packed overrides from 1.1.0 that break
-  // MGU VAAPI VPP projection on some ID7 head units; leave waze-on-cluster on its stock path.
-  var res = restoreWazeFeatures(wocDir);
-  if (res.restored) return { changed: true };
   if (!wocDir || !fs.existsSync(wocDir)) return { changed: false };
   var featPath = path.join(wocDir, 'features.conf');
-  if (fs.existsSync(featPath)) {
-    try {
-      var txt = fs.readFileSync(featPath, 'utf8');
-      if (/cockpit-fullview/i.test(txt) || /^\s*(hosted_vpp_scale|always_packed)\s*=\s*1\b/m.test(txt)) {
-        safeUnlink(featPath);
-        return { changed: true };
-      }
-    } catch (e) { /* ignore */ }
+  var backupPath = featPath + BACKUP_SUFFIX;
+  var statePath = path.join(wocDir, FEATURES_STATE_FILE);
+  var hadFeaturesConf = fs.existsSync(featPath);
+  if (!fs.existsSync(statePath)) {
+    fs.writeFileSync(statePath, JSON.stringify({ hadFeaturesConf: hadFeaturesConf }, null, 2) + '\n', 'utf8');
+    if (hadFeaturesConf && !fs.existsSync(backupPath)) {
+      fs.writeFileSync(backupPath, fs.readFileSync(featPath, 'utf8'), 'utf8');
+    }
+  }
+  var text = hadFeaturesConf
+    ? fs.readFileSync(featPath, 'utf8')
+    : '# Managed by cockpit-fullview: enable hardware VPP scaling & packed 4x4 block updates for high FullView FPS\n';
+  var next = text;
+  for (var i = 0; i < FEATURES_KEYS.length; i++) {
+    next = upsertIniKey(next, FEATURES_KEYS[i], '1', null);
+  }
+  if (next !== text || !hadFeaturesConf) {
+    fs.writeFileSync(featPath, next, 'utf8');
+    return { changed: true };
   }
   return { changed: false };
 }
@@ -318,6 +317,158 @@ function restoreWazeFeatures(wocDir) {
   return { restored: restored };
 }
 
+// Read only on-device stock fonts. Never include proprietary files in the package.
+function ensureFontDir(dest) {
+  const parent = path.dirname(dest);
+  if (!fs.lstatSync(parent).isDirectory()) throw new Error('invalid font parent');
+  if (!fs.existsSync(dest)) fs.mkdirSync(dest, 0o755);
+  const dir = fs.lstatSync(dest);
+  if (!dir.isDirectory() || (process.platform === 'linux' && (dir.uid !== process.getuid() || (dir.mode & 0o022)))) {
+    throw new Error('unsafe font directory');
+  }
+  fs.chmodSync(dest, 0o755);
+}
+
+function writeFontFile(file, data) {
+  const tmp = file + '.' + require('crypto').randomBytes(8).toString('hex');
+  try {
+    fs.writeFileSync(tmp, data, { flag: 'wx', mode: 0o644 });
+    fs.chmodSync(tmp, 0o644);
+    fs.renameSync(tmp, file);
+  } finally { safeUnlink(tmp); }
+}
+
+const MGU_FONT_CANDIDATES = [
+  '/mnt/dataro/dataro2/hmi/common/font',
+  '/mnt/dataro/dataro1/hmi/common/font',
+  '/mnt/dataro/data/hmi/common/font',
+  '/mnt/dataro/hddata/hmi/common/font',
+  '/mnt/dataro/hmi/common/font',
+  '/mnt/dataro2/hmi/common/font',
+  '/opt/hmi/data/font',
+  '/usr/share/fonts/bmw',
+];
+
+function listStockFontCandidates(src) {
+  const candidates = [];
+  const extra = Array.isArray(src) ? src : (src ? [src] : []);
+  for (let i = 0; i < extra.length; i++) {
+    if (extra[i] && candidates.indexOf(extra[i]) < 0) candidates.push(extra[i]);
+  }
+  for (let i = 0; i < MGU_FONT_CANDIDATES.length; i++) {
+    if (candidates.indexOf(MGU_FONT_CANDIDATES[i]) < 0) candidates.push(MGU_FONT_CANDIDATES[i]);
+  }
+  return candidates;
+}
+
+function resolveStockFontDir(src) {
+  const candidates = listStockFontCandidates(src);
+  for (let i = 0; i < candidates.length; i++) {
+    const dir = candidates[i];
+    try {
+      const files = fs.readdirSync(dir).filter(n => /\.tt[fc]$/i.test(n));
+      if (files.length) return { dir, candidates };
+    } catch (e) { /* try next candidate */ }
+  }
+  return { dir: null, candidates };
+}
+
+// Expand the bundled pack only in the short-lived companion, outside the OAP quota.
+function prepareFonts(src, dest, parser, pack) {
+  ensureFontDir(dest);
+  const status = { stock: [], skipped: [], cache: false };
+  try {
+    const candidates = listStockFontCandidates(src);
+    let sawAnyDir = false;
+    for (let i = 0; i < candidates.length; i++) {
+      const dir = candidates[i];
+      let hasFontFiles = false;
+      try {
+        hasFontFiles = fs.readdirSync(dir).some(n => /\.tt[fc]$/i.test(n));
+      } catch (e) { continue; }
+      if (!hasFontFiles) continue;
+      sawAnyDir = true;
+      const dirSkipped = [];
+      const selected = syncStockFonts(dir, dest, parser, dirSkipped);
+      if (dirSkipped.length) status.skipped = status.skipped.concat(dirSkipped);
+      if (selected.length) {
+        status.stockDir = dir;
+        status.stock = selected;
+        break;
+      }
+    }
+    if (!status.stock.length) {
+      status.stockError = sawAnyDir ? 'NO_USABLE_FONTS' : 'ENOENT';
+      status.probedDirs = candidates;
+    }
+  }
+  catch (e) { status.stockError = e.code || e.message; }
+  try {
+    const dir = path.join(dest, 'cache');
+    ensureFontDir(dir);
+    const raw = fs.readFileSync(pack);
+    const digest = require('crypto').createHash('sha256').update(raw).digest('hex');
+    const hashFile = path.join(dir, 'pack.sha256');
+    let cached = fs.existsSync(hashFile) && fs.readFileSync(hashFile, 'utf8') === digest &&
+      parser.openCachedIn(dir, raw.length);
+    if (!cached) {
+      const buf = require('zlib').inflateSync(raw.slice(12));
+      writeFontFile(path.join(dir, 'cjk_gothic_v1.ttf'), buf);
+      writeFontFile(path.join(dir, 'cjk_gothic_v1.meta'), String(raw.length));
+      cached = parser.openCachedIn(dir, raw.length);
+      if (!cached) throw new Error('font parse failed');
+      cached.close();
+      writeFontFile(hashFile, digest);
+    } else cached.close();
+    status.cache = true;
+  } catch (e) { status.cacheError = e.code || e.message; }
+  writeFontFile(path.join(dest, 'stock_fonts_status.json'), JSON.stringify(status));
+  return status;
+}
+
+function syncStockFonts(src, dest, parser, skipped) {
+  ensureFontDir(dest);
+  const files = fs.readdirSync(src).filter(n => /\.tt[fc]$/i.test(n)).sort();
+  const covered = new Set();
+  const selected = [];
+  for (const name of files) {
+    const from = path.join(src, name);
+    const to = path.join(dest, name);
+    let tmp = '';
+    try {
+      const st = fs.lstatSync(from);
+      if (!st.isFile() || st.size > 40 * 1024 * 1024) continue;
+      const latin = /^BMWTA[RL]G\.ttf$/.test(name);
+      const samples = [0x4e2d, 0x8f66, 0x3042, 0xac00, 0xd55c, 0x8eca];
+      const font = parser.parseTtfFile(from, face => latin
+        ? face.cmapLookup(65) && face.cmapLookup(48)
+        : samples.some(cp => !covered.has(cp) && face.cmapLookup(cp)));
+      if (!font) continue;
+      let hits;
+      try { hits = samples.filter(cp => font.cmapLookup(cp)); }
+      finally { font.close(); }
+      const prev = fs.existsSync(to) && fs.lstatSync(to);
+      if (!prev || !prev.isFile() || prev.size !== st.size || (prev.mode & 0o777) !== 0o644 ||
+          Math.abs(prev.mtimeMs - st.mtimeMs) > 1000) {
+        const target = to + '.' + require('crypto').randomBytes(8).toString('hex');
+        fs.copyFileSync(from, target, fs.constants.COPYFILE_EXCL);
+        tmp = target;
+        fs.chmodSync(tmp, 0o644);
+        fs.utimesSync(tmp, st.atime, st.mtime);
+        fs.renameSync(tmp, to);
+        tmp = '';
+      }
+      if (!latin) hits.forEach(cp => covered.add(cp));
+      selected.push(name);
+    } catch (err) {
+      if (tmp) safeUnlink(tmp);
+      if (skipped) skipped.push({ name, error: err.code || err.message });
+      console.warn('stock font skipped', name, err.code || err.message);
+    }
+  }
+  return selected;
+}
+
 function activate(opts) {
   var wocDir = (opts && opts.wocDir) || process.env.COCKPIT_WOC_DIR || '/var/opt/waze-on-cluster';
   var crDir = (opts && opts.crDir) || process.env.COCKPIT_CR_DIR || '/var/opt/cluster-render';
@@ -335,7 +486,7 @@ function activate(opts) {
   }
 
   var featRes = configureWazeFeatures(wocDir);
-  var featNote = featRes.changed ? ' (cleaned experimental features.conf)' : '';
+  var featNote = featRes.changed ? ' (enabled hosted_vpp_scale + always_packed)' : '';
 
   var src = findSourceId7Profile(wocDir);
   if (!src) {
@@ -452,7 +603,16 @@ function deactivate(opts) {
 function main() {
   var cmd = process.argv[2] || 'activate';
   var res;
-  if (cmd === 'activate') res = activate();
+  if (cmd === 'activate') {
+    res = activate();
+    try {
+      const parser = require('./bmw_font');
+      const status = prepareFonts(parser.DEFAULT_MGU_FONT_DIR, parser.SHARED_FONT_DIR, parser,
+        path.join(__dirname, parser.CJK_PACK_FILENAME));
+      res.stockFonts = status.stock;
+      console.error('stock fonts: ' + JSON.stringify(status));
+    } catch (e) { console.warn('stock fonts unavailable', e.code || e.message); }
+  }
   else if (cmd === 'deactivate') res = deactivate();
   else throw new Error('Unknown command: ' + cmd);
   process.stdout.write(JSON.stringify(res) + '\n');
@@ -474,6 +634,8 @@ module.exports = {
   buildCockpitProfileText: buildCockpitProfileText,
   repairClusterRenderConf: repairClusterRenderConf,
   restoreClusterRenderConf: restoreClusterRenderConf,
+  syncStockFonts: syncStockFonts,
+  prepareFonts: prepareFonts,
   activate: activate,
   deactivate: deactivate
 };

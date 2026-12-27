@@ -18,9 +18,23 @@ const path = require('path');
 const zlib = require('zlib');
 
 const DEFAULT_MGU_FONT_DIR = '/mnt/dataro/dataro2/hmi/common/font';
-const SHARED_FONT_DIR = '/var/opt/cluster-render/fonts';
+const MGU_FONT_CANDIDATES = [
+    DEFAULT_MGU_FONT_DIR,
+    '/mnt/dataro/dataro1/hmi/common/font',
+    '/mnt/dataro/data/hmi/common/font',
+    '/mnt/dataro/hddata/hmi/common/font',
+    '/mnt/dataro/hmi/common/font',
+    '/mnt/dataro2/hmi/common/font',
+    '/opt/hmi/data/font',
+    '/usr/share/fonts/bmw',
+];
+const SHARED_FONT_DIR = '/var/opt/cockpit-fullview/fonts';
 const LATIN_PACK_FILENAME = 'latin_auto.pack';
 const CJK_PACK_FILENAME = 'cjk_gothic.pack';
+const LEGACY_CJK_INDEX_FILENAME = 'cjk_legacy_index.pack';
+const LEGACY_CJK_HEADER_BYTES = 16;
+const LEGACY_CJK_BMP_BYTES = 8192;
+const LEGACY_CJK_MIN_BYTES = LEGACY_CJK_HEADER_BYTES + LEGACY_CJK_BMP_BYTES;
 const GLYPH_CACHE_MAX = 700;
 const EMPTY_ALPHA = new Uint8Array(0);
 const PLAIN_FALLBACK = {
@@ -278,6 +292,7 @@ function parseTtf(buf) {
  * in RAM and reads individual glyph contours (100-300 B) on demand via fs.readSync(fd).
  * Produces bit-for-bit identical contour output to in-memory parseTtf(buf) at ~1/30th the memory.
  */
+// TTC table offsets are absolute, only the SFNT directory is face-relative.
 function parseTtfFile(filePath, accept) {
     let fd;
     let offsets = [0];
@@ -702,13 +717,189 @@ let latinPackTried = false;
 let cjkTtf = null;
 let cjkTried = false;
 let cjkSource = '';
+let sysFallbackTtfs = [];
+let sysFallbackTried = false;
+let stockDir = '';
+let stockCjk = null;
+let extraCjk = null;
+let extraTried = false;
+let legacyCjkState = 0; // 0=unloaded, 1=ready, -1=unavailable/fail-open
+let legacyCjkBmpBits = null;
+let legacyCjkExtra = null;
+let legacyCjkPackPathOverride = null;
+let legacyCjkJsonPathOverride = null;
+
+function findPairedLegacyCjkJson() {
+    if (legacyCjkJsonPathOverride) {
+        try {
+            if (fs.statSync(legacyCjkJsonPathOverride).isFile()) return legacyCjkJsonPathOverride;
+        } catch (e) { /* ignore */ }
+        return null;
+    }
+    const candidates = [
+        path.join(__dirname, 'kit', 'fonts', 'cjk.json'),
+        path.join(__dirname, '..', '..', 'vendor', 'cauliflowermossgrape-idrive7-apps', 'kit', 'runtime', 'fonts', 'cjk.json'),
+    ];
+    for (let i = 0; i < candidates.length; i++) {
+        try {
+            if (fs.statSync(candidates[i]).isFile()) return candidates[i];
+        } catch (e) { /* ignore */ }
+    }
+    return null;
+}
+
+function ensureLegacyCjkIndexLoaded() {
+    if (legacyCjkState !== 0) return legacyCjkState === 1;
+    legacyCjkState = -1;
+    legacyCjkBmpBits = null;
+    legacyCjkExtra = null;
+    try {
+        const packPath = legacyCjkPackPathOverride || path.join(__dirname, LEGACY_CJK_INDEX_FILENAME);
+        const buf = fs.readFileSync(packPath);
+        if (!Buffer.isBuffer(buf) || buf.length < LEGACY_CJK_MIN_BYTES) return false;
+        if (((buf.length - LEGACY_CJK_MIN_BYTES) % 4) !== 0) return false;
+        if (buf[0] !== 0x43 || buf[1] !== 0x4c || buf[2] !== 0x49 || buf[3] !== 0x58) return false;
+        const expectedJsonSize = buf.readUInt32LE(4);
+        if (!(expectedJsonSize > 0)) return false;
+        const jsonPath = findPairedLegacyCjkJson();
+        if (!jsonPath) return false;
+        if (fs.statSync(jsonPath).size !== expectedJsonSize) return false;
+        legacyCjkBmpBits = buf.slice(LEGACY_CJK_HEADER_BYTES, LEGACY_CJK_MIN_BYTES);
+        if (buf.length > LEGACY_CJK_MIN_BYTES) {
+            const extra = new Set();
+            for (let off = LEGACY_CJK_MIN_BYTES; off < buf.length; off += 4) {
+                extra.add(buf.readUInt32LE(off));
+            }
+            legacyCjkExtra = extra;
+        }
+        legacyCjkState = 1;
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
+function hasLegacyCjkGlyph(cp) {
+    if (typeof cp !== 'number' || cp < 0) return false;
+    if (!ensureLegacyCjkIndexLoaded()) return true; // fail-open to origResolveFn
+    if (cp <= 0xffff) {
+        return Boolean(legacyCjkBmpBits[cp >> 3] & (1 << (cp & 7)));
+    }
+    return Boolean(legacyCjkExtra && legacyCjkExtra.has(cp));
+}
+
+function _resetLegacyCjkIndexForTest(opts) {
+    const o = opts || {};
+    legacyCjkState = 0;
+    legacyCjkBmpBits = null;
+    legacyCjkExtra = null;
+    legacyCjkPackPathOverride = o.packPath || null;
+    legacyCjkJsonPathOverride = o.jsonPath || null;
+}
+
+function _getLegacyCjkIndexState() {
+    return legacyCjkState;
+}
+
+function supportsCjk(font) {
+    return font && [0x4e2d, 0x8def, 0x8f66, 0x5bfc].every(cp => font.cmapLookup(cp));
+}
+
+// Keep the packaged font cold until a missing CJK/kana glyph actually needs it.
+function cjkForGlyph(cp, log) {
+    const primary = loadCjkVectorTtf(log);
+    if (!stockCjk || primary.cmapLookup(cp)) return primary;
+    if (loadSystemFallbackTtfs(log).some(f => f.ttf.cmapLookup(cp))) return null;
+    if (cp >= 0xac00 && cp <= 0xd7a3) return null;
+    if (!extraTried) {
+        extraTried = true;
+        try {
+            const pack = path.join(__dirname, CJK_PACK_FILENAME);
+            const size = fs.statSync(pack).size;
+            extraCjk = openCachedCjkTtf(size) ||
+                saveAndOpenDiskCjkTtf(zlib.inflateSync(fs.readFileSync(pack).slice(12)), size, log);
+            if (extraCjk) cjkSource += '+bundled_missing_glyph';
+        } catch (e) { if (log && log.info) log.info('bmw_font: missing glyph fallback ' + e.message); }
+    }
+    return extraCjk;
+}
+let fontCacheDir = '';
 let activeSource = 'bundled_ubuntu';
 let activeFontDir = '';
 let lastFontError = '';
-let fontCacheDir = '';
 
 const dynHandleCache = Object.create(null);
 const glyphCache = new Map();
+
+function loadBundledLatinTtf(log) {
+    if (latinPackTried) return null;
+    latinPackTried = true;
+    const packPath = path.join(__dirname, LATIN_PACK_FILENAME);
+    try {
+        if (!fs.existsSync(packPath)) return null;
+        const raw = fs.readFileSync(packPath);
+        if (raw.length < 16 || raw.toString('ascii', 0, 5) !== 'LAUT1') return null;
+        const t0 = Date.now();
+        const ttf = parseTtf(zlib.inflateSync(raw.slice(12)));
+        if (ttf && log && typeof log.info === 'function') {
+            log.info('bmw_font: loaded bundled vector Latin (' + ttf.numGlyphs + ' glyphs, ' + (Date.now() - t0) + 'ms)');
+        }
+        return ttf;
+    } catch (e) {
+        return null;
+    }
+}
+
+const COMMON_CJK_WARMUP_TEXT = '请检查车辆行驶后更新胎压温度偏低偏高偏热偏冷机油波箱高压电池平均车速本次行程行驶时间瞬时油耗纯电驱动动能回收滑行断油燃油驱动无启用的媒体源已暂停請檢查車輛行駛後更新胎壓溫度偏熱冷卻液變速箱機油高壓電池平均車速行駛時間瞬時油耗純電驅動動能回收滑行斷油無啟用的媒體源已暫停';
+let cjkGlyphPrewarmStarted = false;
+
+function warmupCommonCjkGlyphs(log) {
+    if (cjkGlyphPrewarmStarted || !cjkTtf) return;
+    cjkGlyphPrewarmStarted = true;
+    const cps = [];
+    const seen = Object.create(null);
+    for (const ch of COMMON_CJK_WARMUP_TEXT) {
+        const cp = ch.codePointAt(0);
+        if (cp > 0x7f && !seen[cp] && cjkTtf.cmapLookup(cp) !== 0) {
+            seen[cp] = true;
+            cps.push(cp);
+        }
+    }
+    const boldSizes = [17, 19, 22];
+    const regSizes = [14];
+    const tasks = [];
+    for (let i = 0; i < cps.length; i++) {
+        for (let j = 0; j < boldSizes.length; j++) {
+            tasks.push(['cjk_b', boldSizes[j], 0.005, cps[i]]);
+        }
+        for (let j = 0; j < regSizes.length; j++) {
+            tasks.push(['cjk', regSizes[j], 0, cps[i]]);
+        }
+    }
+    let idx = 0;
+    const step = () => {
+        if (!cjkTtf) return;
+        const end = Math.min(tasks.length, idx + 4);
+        for (; idx < end; idx++) {
+            const tk = tasks[idx];
+            getOrRasterizeGlyph(cjkTtf, tk[0], tk[1], tk[2], tk[3]);
+        }
+        if (idx < tasks.length) {
+            const t = setTimeout(step, 60);
+            if (t && typeof t.unref === 'function') t.unref();
+        } else if (log && typeof log.info === 'function') {
+            log.info('bmw_font: prewarmed ' + tasks.length + ' common CJK glyphs');
+        }
+    };
+    const t0 = setTimeout(step, 60);
+    if (t0 && typeof t0.unref === 'function') t0.unref();
+}
+
+let cjkWarmupStarted = false;
+
+function openCachedCjkTtf(packSize) {
+    return openCachedIn(path.join(SHARED_FONT_DIR, 'cache'), packSize) || openCachedIn(fontCacheDir, packSize);
+}
 
 function openCachedIn(dir, packSize) {
     if (!dir) return null;
@@ -724,6 +915,8 @@ function openCachedIn(dir, packSize) {
     }
 }
 
+// Use an exclusive private temporary file. Once parsed, the open descriptor
+// remains readable after unlink on Linux, with no stale files across restarts.
 function openTemporaryFont(buf, log) {
     let tmp;
     try {
@@ -760,48 +953,119 @@ function saveAndOpenDiskCjkTtf(ttfBuf, packSize, log) {
         return disk;
     } catch (err) {
         try { fs.unlinkSync(tmpPath); } catch (e2) { /* ignore */ }
+        if (log && log.info) log.info('bmw_font: cache unavailable, trying temporary font: ' + (err.code || err.message));
         return openTemporaryFont(ttfBuf, log);
     }
 }
 
-function loadBundledLatinTtf(log) {
-    if (latinPackTried) return null;
-    latinPackTried = true;
-    const packPath = path.join(__dirname, LATIN_PACK_FILENAME);
-    try {
-        if (!fs.existsSync(packPath)) return null;
-        const raw = fs.readFileSync(packPath);
-        if (raw.length < 16 || raw.toString('ascii', 0, 5) !== 'LAUT1') return null;
-        const t0 = Date.now();
-        const ttf = parseTtf(zlib.inflateSync(raw.slice(12)));
-        if (ttf && log && typeof log.info === 'function') {
-            log.info('bmw_font: loaded bundled vector Latin (' + ttf.numGlyphs + ' glyphs, ' + (Date.now() - t0) + 'ms)');
+let hangulTtf = null;
+let triedHangul = false;
+function fallbackFonts(cp, log) {
+    const fonts = loadSystemFallbackTtfs(log);
+    if (!((cp >= 0xac00 && cp <= 0xd7a3) || (cp >= 0x3131 && cp <= 0x318e) ||
+          (cp >= 0x1100 && cp <= 0x11ff))) return fonts;
+    if (fonts.some(entry => entry.ttf.cmapLookup(cp))) return fonts;
+    if (!triedHangul) {
+        triedHangul = true;
+        try {
+            // Renamed OFL subset, including all 11,172 precomposed syllables.
+            const raw = fs.readFileSync(path.join(__dirname, 'hangul.pack'));
+            if (raw.toString('ascii', 0, 5) !== 'CGOT1') throw new Error('invalid Hangul pack');
+            const ttf = openTemporaryFont(zlib.inflateSync(raw.slice(12)), log);
+            if (ttf) {
+                hangulTtf = { ttf, tag: 'hangul' };
+                cjkSource += ttf.diskBacked ? '+disk_hangul' : '+vector_hangul';
+                if (log && log.info) log.info('bmw_font: loaded ' + cjkSource);
+            }
+        } catch (err) {
+            if (log && log.info) log.info('bmw_font: Hangul unavailable: ' + (err.code || err.message));
         }
-        return ttf;
-    } catch (e) {
-        return null;
     }
+    return hangulTtf ? fonts.concat(hangulTtf) : fonts;
+}
+
+function warmupCjkAsync(log, cb) {
+    if (stockCjk) loadCjkVectorTtf(log);
+    if (cjkTtf || cjkTried || cjkWarmupStarted) {
+        if (cjkTtf) warmupCommonCjkGlyphs(log);
+        if (typeof cb === 'function') cb(cjkTtf);
+        return;
+    }
+    cjkWarmupStarted = true;
+    const packPath = path.join(__dirname, CJK_PACK_FILENAME);
+    const t0 = Date.now();
+    try {
+        const pst = fs.statSync(packPath);
+        const cached = openCachedCjkTtf(pst.size);
+        if (cached) {
+            cjkTtf = cached;
+            cjkTried = true;
+            cjkSource = 'disk_cjk';
+            if (log && typeof log.info === 'function') {
+                log.info('bmw_font: opened disk-backed CJK (' + cjkTtf.numGlyphs + ' glyphs, ' + (Date.now() - t0) + 'ms)');
+            }
+            warmupCommonCjkGlyphs(log);
+            if (typeof cb === 'function') cb(cjkTtf);
+            return;
+        }
+    } catch (e) { /* fall through to async inflate */ }
+
+    fs.readFile(packPath, (err, raw) => {
+        if (err || !raw || raw.length < 16 || raw.toString('ascii', 0, 5) !== 'CGOT1') {
+            if (typeof cb === 'function') cb(null);
+            return;
+        }
+        zlib.inflate(raw.slice(12), (zErr, ttfBuf) => {
+            if (zErr || !ttfBuf) {
+                if (typeof cb === 'function') cb(null);
+                return;
+            }
+            if (!cjkTtf) {
+                const parsed = saveAndOpenDiskCjkTtf(ttfBuf, raw.length, log);
+                if (parsed) {
+                    cjkTtf = parsed;
+                    cjkTried = true;
+                    cjkSource = parsed.diskBacked ? 'disk_cjk' : 'vector_cjk';
+                    if (log && typeof log.info === 'function') {
+                        log.info('bmw_font: async prewarmed ' + cjkSource + ' (' + cjkTtf.numGlyphs + ' glyphs, ' + (Date.now() - t0) + 'ms)');
+                    }
+                    warmupCommonCjkGlyphs(log);
+                }
+            }
+            if (typeof cb === 'function') cb(cjkTtf);
+        });
+    });
 }
 
 function loadCjkVectorTtf(log) {
     if (cjkTried) return cjkTtf;
     cjkTried = true;
+    if (stockCjk) {
+        cjkTtf = stockCjk;
+        cjkSource = 'stock_disk_cjk+' + path.basename(stockCjk.filePath);
+        if (log && log.info) log.info('bmw_font: ' + cjkSource);
+        return cjkTtf;
+    }
     const packPath = path.join(__dirname, CJK_PACK_FILENAME);
     try {
         if (!fs.existsSync(packPath)) return null;
-        const st = fs.statSync(packPath);
-        const packSize = st && st.size ? st.size : 0;
+        const pst = fs.statSync(packPath);
         const t0 = Date.now();
-        // Prefer disk-backed cached TTF (~300 KB index in RAM instead of ~10 MB full TTF)
-        cjkTtf = openCachedIn(path.join(SHARED_FONT_DIR, 'cache'), packSize) || openCachedIn(fontCacheDir, packSize);
-        if (!cjkTtf) {
-            const raw = fs.readFileSync(packPath);
-            if (raw.length < 16 || raw.toString('ascii', 0, 5) !== 'CGOT1') return null;
-            const ttfBuf = zlib.inflateSync(raw.slice(12));
-            cjkTtf = saveAndOpenDiskCjkTtf(ttfBuf, packSize, log);
+        const cached = openCachedCjkTtf(pst.size);
+        if (cached) {
+            cjkTtf = cached;
+            cjkSource = 'disk_cjk';
+            if (log && typeof log.info === 'function') {
+                log.info('bmw_font: opened disk-backed CJK (' + cjkTtf.numGlyphs + ' glyphs, ' + (Date.now() - t0) + 'ms)');
+            }
+            return cjkTtf;
         }
+        const raw = fs.readFileSync(packPath);
+        if (raw.length < 16 || raw.toString('ascii', 0, 5) !== 'CGOT1') return null;
+        const ttfBuf = zlib.inflateSync(raw.slice(12));
+        cjkTtf = saveAndOpenDiskCjkTtf(ttfBuf, raw.length, log);
         if (cjkTtf) {
-            cjkSource = cjkTtf.diskBacked ? 'vector_cjk_disk' : 'vector_cjk';
+            cjkSource = cjkTtf.diskBacked ? 'disk_cjk' : 'vector_cjk';
             if (log && typeof log.info === 'function') {
                 log.info('bmw_font: loaded ' + cjkSource + ' (' + cjkTtf.numGlyphs + ' glyphs, ' + (Date.now() - t0) + 'ms)');
             }
@@ -813,6 +1077,42 @@ function loadCjkVectorTtf(log) {
         }
     }
     return cjkTtf;
+}
+
+function loadSystemFallbackTtfs(log) {
+    if (sysFallbackTried) return sysFallbackTtfs;
+    sysFallbackTried = true;
+    const dirs = [stockDir, process.env.BMW_FONT_DIR, SHARED_FONT_DIR].concat(MGU_FONT_CANDIDATES, ['/usr/share/fonts', '/usr/share/fonts/truetype']);
+    const seen = Object.create(null);
+    for (let i = 0; i < dirs.length && sysFallbackTtfs.length < 4; i++) {
+        const dir = dirs[i];
+        if (!dir || typeof dir !== 'string') continue;
+        let entries;
+        try { entries = fs.readdirSync(dir); } catch (e) { continue; }
+        for (let j = 0; j < entries.length && sysFallbackTtfs.length < 4; j++) {
+            const fn = entries[j];
+            if (!/\.tt[fc]$/i.test(fn) || /^BMWTARG\.ttf$|^BMWTALG\.ttf$/i.test(fn)) continue;
+            const full = path.join(dir, fn);
+            if (seen[fn]) continue;
+            try {
+                const st = fs.statSync(full);
+                if (!st.isFile() || st.size < 100 * 1024 || st.size > 40 * 1024 * 1024) continue;
+                const parsed = parseTtfFile(full, face => {
+                    const has = cp => face.cmapLookup(cp) !== 0;
+                    return (has(0xac00) && has(0xd55c)) || supportsCjk(face) || has(0x3042) || has(0x041f);
+                });
+                if (parsed) {
+                    seen[fn] = true;
+                    sysFallbackTtfs.push({ ttf: parsed, tag: 'sfb' + sysFallbackTtfs.length, fn });
+                    cjkSource = (cjkSource ? cjkSource + '+' : '') + fn;
+                    if (log && typeof log.info === 'function') {
+                        log.info('bmw_font: mounted disk-backed system fallback ' + full + ' (' + parsed.numGlyphs + ' glyphs)');
+                    }
+                }
+            } catch (e) { /* skip unreadable font */ }
+        }
+    }
+    return sysFallbackTtfs;
 }
 
 const SPORT_FONT_B64 = 'nZbLqiQ3DIZfJdRah1hXy/0qRS8GAgmEQDZZDfPuQb5INZyBkNl9NCr716+L++v1z/XC1hpcXw78dr0+OOD36/X1atfr7jzgvm9EBTUEfMONOEBHgxZsAkZj8eDJEWNDikkAyRfjgLHCtSvYOkXFAiNAdNEb7psbgbLO30kcUBcL9+KBO+b9fsOF1+tmt5BMqudQSwod2pYWbSCjV8DKjtnAeJwDaXqAcaA4l5zxkOYMoivXUYjYwXgLcCtmB/IlgXgUE2ZW6pRspBDWTm5pFLZMqtsxUui4K5aeOwH7+l4MN8/kOJJrOpMjBW7LDefEYSCNtuterD3T74WjVdGtWH2kGHXNBpCWDYBUeR2KtjlVbrx56pbrddtoszGp5z0czbOZBIFs/+4jWVhBx86iUenlh95e8aZaLATYZcWYFWtqZivsFRH+bBTP81AGWMustMbtuw43AibLUm5EaqC7LTw86I/B2+yYpflullxBCHedHkz+6LqfGNqwMXt12LNkVnNk/TlHUtwHyBkS9eLW/3/Tz+k7tY3pmxxbhcyAc6u0x1Z5sOqOmeJ79Bv5FN+0PKWRwiTrLlhOcwVHrU9C6Jvn6R7WSPu0ZmeBz5rV+UWu2XPS0OJnxaj95JqNXXaGvD849920sLfcEN8v5gfbiZlJjln/tWqkxqu3mgZ6bI/nJsHx6MTaHr22h+T2qDKEjJSV2yPEj/5oOQK2PZjGxd6fr8rH9bpFpvjYniTbFEpUB5b9bWub57d/Ru+0+SJx1N1lG91Amu0vFGTvJENLZunAeNLxXCyS80CKgL5z4R+4gGRg24Zxbp+6/oqCrB3a4yX0fX90176SykxziGf1vLjJktE0avPxyAgKVw8jf1Y4HESXJ923jCnw1/mUz6HjuGaniX3AnpBo4kXUxg6Yn/4RnnP/5PmoPHX0Yh4/8JaHlnJvxf/lM8a+KqP/DjE213q0dF7qCLgXdTw4iLSa2Rjc84Hs54GsKW6Sntcfm1D1gZq6kjHuVN7K8Dgcc49UScVjJX0nTslCfcfMXH6Zzdzgfr+/ffsX';
@@ -856,6 +1156,37 @@ function loadSportVectorTtf() {
         sportTtf = null;
     }
     return sportTtf;
+}
+
+function getOrRasterizeGlyph(ttf, fontTag, pxSize, emb, cp, skewRatio, xStretch) {
+    const key = fontTag + ':' + pxSize + ':' + cp;
+    const hit = glyphCache.get(key);
+    if (hit !== undefined) {
+        // True LRU promotion: move recently accessed glyph to most-recent tail
+        glyphCache.delete(key);
+        glyphCache.set(key, hit);
+        return hit;
+    }
+
+    const g = rasterizeGlyph(ttf, cp, pxSize, emb, skewRatio || 0, xStretch || 1);
+    const scale = pxSize / ttf.unitsPerEm;
+    const entry = {
+        font: {
+            size: pxSize,
+            ascent: Math.round(ttf.ascent * scale),
+            descent: Math.round(-ttf.descent * scale),
+            atlasW: g.w,
+            atlasH: g.h,
+            alpha: g.bmp || EMPTY_ALPHA,
+        },
+        g: [0, 0, g.w, g.h, g.ox, g.oy, Math.round(g.adv * 100) / 100],
+    };
+    glyphCache.set(key, entry);
+    if (glyphCache.size > GLYPH_CACHE_MAX) {
+        const oldest = glyphCache.keys().next().value;
+        glyphCache.delete(oldest);
+    }
+    return entry;
 }
 
 let digitalTtf = null;
@@ -908,7 +1239,7 @@ function loadDigitalVectorTtf() {
         '-': 'G',
     };
     const shiftPoly = (pts, dx) => pts.map((p) => ({ x: p.x + dx, y: p.y, on: p.on }));
-    const oneShift = -(xR - xL); // align '1' (B/C) to xL so '10'/'11'/'120' have crisp even spacing
+    const oneShift = -(xR - xL);
     const map = Object.create(null);
     const keys = Object.keys(DIGITS);
     for (let i = 0; i < keys.length; i++) {
@@ -931,32 +1262,6 @@ function loadDigitalVectorTtf() {
         decodeContours(gid) { return map[gid] ? map[gid].contours : []; },
     };
     return digitalTtf;
-}
-
-function getOrRasterizeGlyph(ttf, fontTag, pxSize, emb, cp, skewRatio, xStretch) {
-    const key = fontTag + ':' + pxSize + ':' + cp;
-    const hit = glyphCache.get(key);
-    if (hit !== undefined) return hit;
-
-    const g = rasterizeGlyph(ttf, cp, pxSize, emb, skewRatio || 0, xStretch || 1);
-    const scale = pxSize / ttf.unitsPerEm;
-    const entry = {
-        font: {
-            size: pxSize,
-            ascent: Math.round(ttf.ascent * scale),
-            descent: Math.round(-ttf.descent * scale),
-            atlasW: g.w,
-            atlasH: g.h,
-            alpha: g.bmp || EMPTY_ALPHA,
-        },
-        g: [0, 0, g.w, g.h, g.ox, g.oy, Math.round(g.adv * 100) / 100],
-    };
-    glyphCache.set(key, entry);
-    if (glyphCache.size > GLYPH_CACHE_MAX) {
-        const oldest = glyphCache.keys().next().value;
-        glyphCache.delete(oldest);
-    }
-    return entry;
 }
 
 function getDynamicHandle(familyName, pxSize) {
@@ -982,8 +1287,8 @@ function getDynamicHandle(familyName, pxSize) {
             : (canonFam === 'bold' ? 0.011
                 : (canonFam === 'num' ? 0.008 : 0)));
     const skewRatio = isDigital ? 0.25 : 0;
-    const xStretch = isSport ? 0.76 : (canonFam === 'sport_bold' ? 0.95 : 1);
-    const effSz = isSport ? Math.round(sz * 1.38) : (isDigital ? Math.round(sz * 1.12) : sz);
+    const xStretch = canonFam === 'sport_bold' ? 0.95 : 1;
+    const effSz = isDigital ? Math.round(sz * 1.12) : sz;
     const scale = effSz / ttf.unitsPerEm;
     const handle = {
         _vec: canonFam,
@@ -1058,15 +1363,34 @@ function ensureFontsHooked(fontsMod, log) {
                 return getOrRasterizeGlyph(bmwTtfRg, 'num', sz, 0.008, cp, 0, 1);
             }
             if (cp > 0x7e) {
-                const ct = loadCjkVectorTtf(log);
+                const ct = cjkForGlyph(cp, log);
                 if (ct && ct.cmapLookup(cp) !== 0) {
                     const cjkEmb = primaryFont._vec === 'bold' ? 0.005 : 0;
                     const cjkTag = primaryFont._vec === 'bold' ? 'cjk_b' : 'cjk';
                     return getOrRasterizeGlyph(ct, cjkTag, sz, cjkEmb, cp, 0, 1);
                 }
-                if (origResolveFn) {
+                const sfbs = fallbackFonts(cp, log);
+                for (let fi = 0; fi < sfbs.length; fi++) {
+                    if (sfbs[fi].ttf.cmapLookup(cp) !== 0) {
+                        const isBold = primaryFont._vec === 'bold';
+                        const cjkEmb = sfbs[fi].tag === 'hangul' ? (isBold ? 0.042 : 0.026) : (isBold ? 0.005 : 0);
+                        const cjkTag = sfbs[fi].tag + (isBold ? '_b' : '');
+                        return getOrRasterizeGlyph(sfbs[fi].ttf, cjkTag, sz, cjkEmb, cp, 0, 1);
+                    }
+                }
+                if (origResolveFn && hasLegacyCjkGlyph(cp)) {
                     const legacy = origResolveFn.call(fontsMod, primaryFont, cp);
                     if (legacy && legacy.g) return legacy;
+                }
+                // Graceful Latin-Extended diacritic fallback (e.g. á->a, ñ->n) if primary & fallbacks lack glyph
+                if (cp >= 0x00c0 && cp <= 0x024f && typeof String.prototype.normalize === 'function') {
+                    const base = String.fromCodePoint(cp).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+                    if (base.length > 0) {
+                        const bcp = base.codePointAt(0);
+                        if (bcp !== cp && ttf.cmapLookup(bcp) !== 0) {
+                            return getOrRasterizeGlyph(ttf, primaryFont._vec, sz, primaryFont._emb, bcp, primaryFont._skew, primaryFont._xStretch);
+                        }
+                    }
                 }
             }
             if (ttf.cmapLookup(63) !== 0) {
@@ -1084,13 +1408,38 @@ function ensureFontsHooked(fontsMod, log) {
             return { font: primaryFont, g: primaryFont.glyphs[plain] };
         }
         if (cp > 0x7e) {
-            const ct = loadCjkVectorTtf(log);
+            const ct = cjkForGlyph(cp, log);
             if (ct && ct.cmapLookup(cp) !== 0) {
                 const sz = Math.max(12, Math.round(primaryFont.size || 28));
                 const cjkEmb = primaryFont.family === 'bold' ? 0.005 : 0;
                 const cjkTag = primaryFont.family === 'bold' ? 'cjk_b' : 'cjk';
                 return getOrRasterizeGlyph(ct, cjkTag, sz, cjkEmb, cp);
             }
+            const sfbs = fallbackFonts(cp, log);
+            for (let fi = 0; fi < sfbs.length; fi++) {
+                if (sfbs[fi].ttf.cmapLookup(cp) !== 0) {
+                    const sz = Math.max(12, Math.round(primaryFont.size || 28));
+                    const isBold = primaryFont.family === 'bold';
+                    const cjkEmb = sfbs[fi].tag === 'hangul' ? (isBold ? 0.042 : 0.026) : (isBold ? 0.005 : 0);
+                    const cjkTag = sfbs[fi].tag + (isBold ? '_b' : '');
+                    return getOrRasterizeGlyph(sfbs[fi].ttf, cjkTag, sz, cjkEmb, cp);
+                }
+            }
+            if (cp >= 0x00c0 && cp <= 0x024f && typeof String.prototype.normalize === 'function') {
+                const base = String.fromCodePoint(cp).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+                if (base.length > 0) {
+                    const bcp = base.codePointAt(0);
+                    if (primaryFont.glyphs && Object.prototype.hasOwnProperty.call(primaryFont.glyphs, bcp)) {
+                        return { font: primaryFont, g: primaryFont.glyphs[bcp] };
+                    }
+                }
+            }
+        }
+        if (cp > 0x7e && !hasLegacyCjkGlyph(cp)) {
+            if (primaryFont.glyphs && Object.prototype.hasOwnProperty.call(primaryFont.glyphs, 63)) {
+                return { font: primaryFont, g: primaryFont.glyphs[63] };
+            }
+            return null;
         }
         return origResolveFn ? origResolveFn.call(fontsMod, primaryFont, cp) : null;
     };
@@ -1125,7 +1474,7 @@ function installStockBmwFonts(fontsMod, opts) {
     const o = opts || {};
     const log = o.log || null;
     const cacheDir = o.cacheDir || process.env.CLUSTER_METRICS_DATA_DIR || null;
-    if (cacheDir) fontCacheDir = path.join(cacheDir, 'font_cache');
+    if (cacheDir) fontCacheDir = cacheDir;
 
     // Always install hooks so vector CJK Gothic is active even when BMW TTF is unavailable!
     ensureFontsHooked(fontsMod, log);
@@ -1143,38 +1492,24 @@ function installStockBmwFonts(fontsMod, opts) {
         addDir(path.join(cacheDir, 'fonts'));
         addDir(cacheDir);
     }
-    addDir(DEFAULT_MGU_FONT_DIR);
+    for (let i = 0; i < MGU_FONT_CANDIDATES.length; i++) addDir(MGU_FONT_CANDIDATES[i]);
 
+    stockDir = o.fontDir || '';
     let ttfRg = null;
     let ttfLg = null;
     let foundDir = '';
     let firstErr = '';
-    const t0 = Date.now();
 
     for (let i = 0; i < dirs.length; i++) {
         const dir = dirs[i];
         const rgPath = path.join(dir, 'BMWTARG.ttf');
         try {
-            if (!fs.existsSync(rgPath)) {
-                if (!firstErr) firstErr = 'ENOENT';
-                continue;
-            }
-            ttfRg = parseTtfFile(rgPath);
-            if (!ttfRg) {
-                const rgBuf = fs.readFileSync(rgPath);
-                ttfRg = parseTtf(rgBuf);
-            }
-            if (ttfRg) {
-                foundDir = dir;
-                const lgPath = path.join(dir, 'BMWTALG.ttf');
-                if (fs.existsSync(lgPath)) {
-                    ttfLg = parseTtfFile(lgPath);
-                    if (!ttfLg) {
-                        try { ttfLg = parseTtf(fs.readFileSync(lgPath)); } catch (e2) { ttfLg = null; }
-                    }
-                }
-                break;
-            }
+            fs.accessSync(rgPath, fs.constants.R_OK);
+            ttfRg = parseTtfFile(rgPath, f => f.cmapLookup(65) && f.cmapLookup(48));
+            if (!ttfRg) { firstErr = 'PARSE'; continue; }
+            foundDir = dir;
+            ttfLg = parseTtfFile(path.join(dir, 'BMWTALG.ttf'), f => f.cmapLookup(65) && f.cmapLookup(48));
+            break;
         } catch (e) {
             const code = (e && e.code) ? String(e.code) : String(e && e.message || e);
             if (!firstErr || (firstErr === 'ENOENT' && code !== 'ENOENT')) {
@@ -1183,6 +1518,10 @@ function installStockBmwFonts(fontsMod, opts) {
         }
     }
 
+    if (!cjkTried && !cjkWarmupStarted) {
+        const fallback = loadSystemFallbackTtfs(log).find(f => supportsCjk(f.ttf));
+        stockCjk = supportsCjk(ttfRg) ? ttfRg : (fallback && fallback.ttf);
+    }
     if (!ttfRg) {
         lastFontError = firstErr || 'ENOENT';
         const bundledLat = loadBundledLatinTtf(log);
@@ -1200,6 +1539,7 @@ function installStockBmwFonts(fontsMod, opts) {
     }
 
     try {
+        const t0 = Date.now();
         bmwTtfRg = ttfRg;
         bmwTtfLg = ttfLg || ttfRg;
         Object.keys(dynHandleCache).forEach((k) => { delete dynHandleCache[k]; });
@@ -1208,7 +1548,7 @@ function installStockBmwFonts(fontsMod, opts) {
         activeFontDir = foundDir;
         lastFontError = '';
         if (log && typeof log.info === 'function') {
-            log.info('bmw_font: active 1:1 vector (' + (ttfRg.diskBacked ? 'disk' : 'ram') + ', source=' + foundDir + ', ' + (Date.now() - t0) + 'ms)');
+            log.info('bmw_font: active disk-backed 1:1 vector (source=' + foundDir + ', ' + (Date.now() - t0) + 'ms)');
         }
     } catch (e) {
         lastFontError = String((e && e.code) || (e && e.message) || e).slice(0, 24);
@@ -1235,6 +1575,7 @@ function closeFontFiles() {
 
 module.exports = {
     SHARED_FONT_DIR,
+    openCachedIn,
     DEFAULT_MGU_FONT_DIR,
     LATIN_PACK_FILENAME,
     CJK_PACK_FILENAME,
@@ -1244,6 +1585,10 @@ module.exports = {
     bakeSizeAtlas,
     installStockBmwFonts,
     closeFontFiles,
+    warmupCjkAsync,
+    warmupCommonCjkGlyphs,
     getFontSource,
     getFontStatus,
+    _resetLegacyCjkIndexForTest,
+    _getLegacyCjkIndexState,
 };

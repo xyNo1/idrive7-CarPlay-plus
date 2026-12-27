@@ -12,9 +12,9 @@
 ## 简体中文
 
 > [!NOTE]
-> **实车验证状态（`v1.0.11`）**：全屏透明度羽化地图投屏、中央小地图（原厂 `0x100` + 自绘右侧 BC 卡片）、原厂放大地图模式、GPU 极速重绘车速表（含 360° 白天防融纯黑描边、斜体七段数字与表显校准）、昼夜自适应磨砂玻璃、高德/百度可选截屏导航卡、硬件级精准 BC 按键切换（`0x40` 位锁定）、纯燃油低开销优化以及简繁英三语菜单均已在 **BMW iDrive 7（MGU + KOMBI4 + CarPlay）** 实车验证通过。在车机安装或调试前请做好配置备份，**切勿卸载 `mgu-store` 与 `mgu-deploy` 等基础组件**。
+> **实车验证与最新版本（`v1.1.0`）**：基于正式版上游 `Hyperionism/idrive7-cockpit-plus v0.10.6` 整合，内置 **原生 C++ 中控视觉服务 `cockpit-cid-vision`**（高德多车道重绘 + 仪表右侧 BC 实景路口图）、**手机扫码日志导出**、**图形化车机菜单**与 **`1632×720` MapUpload 字典块加速**，同时完整保留实车精调的 **大视野仪表边框（`halfW=834 / y=50..634 / 1728×668`）**、**可配 CarPlay 比例尺（`@1x`/`@2x`）**、**360° 纯黑描边 + 斜体七段数字 + 施密特防抖车速表**、**昼夜磨砂玻璃**与**实时油耗 XY 调位**。在车机安装或调试前请做好配置备份，**切勿卸载 `mgu-store` 与 `mgu-deploy` 等基础组件**。
 
-**Cockpit+** 是一套完全开源、只读 UDS 采集的 BMW iDrive 7 座舱增强套件。在车机 **MGU Store** 中添加单一开源软件源 `Hyperionism/idrive7-cockpit-plus`，即可一站式安装 `1224×540` 均衡流畅 FullView CarPlay / Android Auto 投屏组件与原生简体中文（`zh-CN`）/ 繁体中文（`zh-TW`）/ 英文界面。
+**Cockpit+** 是一套完全开源、只读 UDS 采集的 BMW iDrive 7 座舱增强套件。在车机 **MGU Store** 中添加单一开源软件源 `xyNo1/idrive7-CarPlay-plus`，即可一站式安装 `1632×720` 全屏 FullView CarPlay / Android Auto 投屏组件、原生 C++ 视觉服务与原生简体中文（`zh-CN`）/ 繁体中文（`zh-TW`）/ 英文界面。
 
 ### 核心功能一览
 
@@ -42,19 +42,18 @@
 
 | 组件名 | 类型 | 版本 | 说明 |
 | :--- | :--- | :--- | :--- |
-| **`cluster-render`** | 工具 | `2.9.18` | 基于上游 `0.9.3`（DCSM 心跳修复、KOMBI 自动重连、着色器限速与 SIMD 加速），叠加 `1632x720`、`host_layers`、外包框秒拒 + 先遮罩后采样 SDF 羽化着色器与零除法乘法解码 |
-| **`waze-on-cluster`** | 工具 | `2.9.8` | 基于上游 `0.15.2`（Rust 静态守护省 ~100MB 内存、异常帧修复、SSE4.1 缩放、`CLOCK_MONOTONIC` 队列修复），均衡 `1224x540` 全屏推流、`--safe 630x428+296+30`、原生纯地图 ShowUI 与 `0x100` 放大裁切 |
-| **`robertn_waze_cluster`** | 应用 | `0.7.1` | *Maps on cluster* 车机控制界面（对齐上游 `0.7.0` 快速启动并识别 `1224x540` 全屏补丁状态） |
-| **`mgu-render`** | 工具 *（可选）* | `0.6.26` | OpenGL ES 2 GPU 渲染守护进程（源自 `robertnisipeanu/mgu-store`） |
-| **`cockpit-fullview`** | 工具 | `1.2.0` | 自动可逆修复 `cluster-render.local.conf` 槽位/通话让位配置，并内置按需零开销的 `cockpit-cards-pro.service`（基于 Benn 的 `BMW-iD7-CarPlay-Cards-Pro`） |
-| **`id7_cockpit_plus`** | 应用 | `1.0.11` | **Cockpit+ 主程序**：全屏羽化地图、昼夜自适应磨砂玻璃、360° 纯黑描边 GPU 车速、高德/百度截屏卡联动、实时油耗 XY 调位、纯燃油/纯仪表按需零轮询、Node 8 内存看门狗与简繁英三语 |
+| **`cluster-render`** | 工具 | `2.9.20` | 基于上游 `0.9.7`，扩展 `1632×720` MapUpload 字典块去重压缩，保留实车大视野边框遮罩（`halfW=834 / y=50..634`，支持 `0..160px` 硬边/自定义羽化与开机秒显托管） |
+| **`waze-on-cluster`** | 工具 | `2.9.16` | 基于上游 `0.16.7`（PR #390 原车导航自动让位），回移植 PR #438 停用持续 DLT 监听大幅省 CPU，支持 `1632×720` 与可配置 CarPlay 比例尺（`@1x 320×142mm` / `@2x 207×92mm`） |
+| **`robertn_waze_cluster`** | 应用 | `0.7.6` | *Maps on cluster* 车机控制界面（对齐上游 `0.7.2` 并识别 `1632×720` 全屏补丁状态） |
+| **`cockpit-fullview`** | 工具 | `1.2.25` | 自动配置 FullView 槽位并内置 **原生 C++ `cockpit-cid-vision` 视觉守护**、高德原生车道注入器、手机校准网页与扫码日志导出服务 |
+| **`id7_cockpit_plus`** | 应用 | `1.1.0` | **Cockpit+ 主程序**：全屏大视野地图、高德多车道与实景路口图、图形化车机菜单、扫码日志导出、360° 纯黑描边 + 施密特防抖 GPU 车速、昼夜磨砂玻璃、实时油耗 XY 调位与简繁英三语 |
 
 ### 通过 MGU Store 安装（Releases 源）
 
 1. 让车机连接手机热点或 Wi-Fi，打开车机 **MGU Store → Sources（软件源）**。
 2. 选择 **Releases** 类型添加仓库源：
    ```text
-   xyNo1/idrive7-cockpit-plus
+   xyNo1/idrive7-CarPlay-plus
    ```
 3. 刷新后安装 **`Cockpit+ 驾驶舱增强`（`id7_cockpit_plus`）**，商店会自动按依赖安装 `cluster-render`、`waze-on-cluster` 与 `cockpit-fullview`。
 4. 再安装 **`Maps on cluster`（`robertn_waze_cluster`）** 以管理 CarPlay / Android Auto 投屏补丁。

@@ -8,7 +8,7 @@ on:
         required: false
         default: ""
       reuse_native_from:
-        description: "Fast release: tag or owner/repo@tag to reuse prebuilt native packages (e.g. Hyperionism/idrive7-cockpit-plus-test@v0.9.22); blank rebuilds via Docker"
+        description: "Fast release: tag or owner/repo@tag to reuse prebuilt native packages (blank rebuilds via Docker)"
         required: false
         default: ""
   push:
@@ -71,6 +71,7 @@ jobs:
         run: |
           node test/run_tests.js
           node test/fullview_companion_test.js
+          node test/cockpit_menu_test.js
 
       - name: Reuse prebuilt native MGU components (fast release)
         if: ${{ github.event.inputs.reuse_native_from != '' }}
@@ -103,19 +104,20 @@ jobs:
           rm -rf /tmp/up && mkdir -p /tmp/up
           git clone -q https://github.com/robertnisipeanu/idrive-apps.git /tmp/up/idrive-apps
           git -C /tmp/up/idrive-apps checkout -q -B main "${{ steps.meta.outputs.idrive_sha }}"
-          # Drop upstream tags newer than the pinned SHA so waze-on-cluster rollback_test.js only tests releases up to this commit
           git -C /tmp/up/idrive-apps tag --no-merged HEAD | xargs -r git -C /tmp/up/idrive-apps tag -d >/dev/null
 
           node native/fullview-patch.js --idrive-apps /tmp/up/idrive-apps
 
-          git -C /tmp/up/idrive-apps -c user.name="ci" -c user.email="ci@local" commit -q -am "Apply Cockpit+ FullView 1224x540 patch"
+          git -C /tmp/up/idrive-apps -c user.name="ci" -c user.email="ci@local" commit -q -am "Apply Cockpit+ FullView 1632x720 patch"
 
-          # Install pinned Rust toolchain + clippy for waze-on-cluster 0.14.30+ native daemons host tests
+          # Install pinned Rust toolchain + clippy for waze-on-cluster native daemon host tests
           if [ -f /tmp/up/idrive-apps/native/waze-on-cluster/daemon/rust-toolchain.toml ]; then
             (cd /tmp/up/idrive-apps/native/waze-on-cluster/daemon && rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" --profile minimal --component clippy)
+          else
+            rustup toolchain install 1.90.0 --profile minimal --component clippy
           fi
 
-          # Verify C++ & patch unit tests after applying FullView patches
+          # Verify C++, Node & Rust daemon tests after applying FullView patches
           make -C /tmp/up/idrive-apps/native/cluster-render test
           make -C /tmp/up/idrive-apps/native/waze-on-cluster test RUN_JOBS=2 || make -C /tmp/up/idrive-apps/native/waze-on-cluster test RUN_JOBS=1
 
@@ -131,9 +133,32 @@ jobs:
             echo "::warning::idrive-apps Docker build attempt ${attempt} failed; retrying in 5s..."
             sleep 5
           done
+
           ls -lh /tmp/up/idrive-apps/release/out
 
+      - name: Build & test native C++ CID vision daemon (Ubuntu 18.04 MGU ABI)
+        run: |
+          for attempt in 1 2 3; do
+            if docker run --rm -v "$PWD/native/cockpit-cid-vision:/src" -w /src ubuntu:18.04 bash -e -o pipefail -c "
+              sed -i 's/archive.ubuntu.com/mirrors.edge.kernel.org/g; s/security.ubuntu.com/mirrors.edge.kernel.org/g' /etc/apt/sources.list
+              apt-get update -qq
+              apt-get install -y -qq g++ make binutils >/dev/null
+              make clean all test
+              readelf -l cockpit-cid-vision | grep -F 'program interpreter: /lib/ld-linux-x86-64.so.2'
+            "; then
+              break
+            fi
+            [ "$attempt" -eq 3 ] && exit 1
+            echo "::warning::cockpit-cid-vision Docker build attempt ${attempt} failed; retrying in 5s..."
+            sleep 5
+          done
+          cp native/cockpit-cid-vision/cockpit-cid-vision tools/cockpit-fullview/files/cockpit-cid-vision
+          chmod +x tools/cockpit-fullview/files/cockpit-cid-vision
+          ls -lh tools/cockpit-fullview/files/cockpit-cid-vision
+
       - name: Build unified no-SDK release packages & Schema 2 catalog
+        env:
+          REQUIRE_NATIVE_VISION: "1"
         run: |
           rm -rf dist/
           if [ -f "/tmp/up/reused/native-catalog.json" ]; then
@@ -158,11 +183,12 @@ jobs:
           CR_VER=$(node -e "console.log(require('./native/fullview-patch.js').UPSTREAM_PINS.clusterRenderVersion)")
           WOC_VER=$(node -e "console.log(require('./native/fullview-patch.js').UPSTREAM_PINS.wazeOnClusterVersion)")
           WOC_APP_VER=$(node -e "console.log(require('./native/fullview-patch.js').UPSTREAM_PINS.robertnWazeAppVersion)")
+          CFV_VER=$(node -e "console.log(require('./tools/cockpit-fullview/component.json').version)")
           NOTES_FILE="/tmp/release-notes.md"
           if [ -s "RELEASE_NOTES.md" ]; then
             cp "RELEASE_NOTES.md" "$NOTES_FILE"
           else
-            printf '%s\n' "Cockpit+ v${VER} full open-source FullView 1224x540 suite for BMW iDrive 7 (cluster-render ${CR_VER} + waze-on-cluster ${WOC_VER} + robertn_waze_cluster ${WOC_APP_VER} + cockpit-fullview 1.2.0 + id7_cockpit_plus ${VER}). Zero paid components required." > "$NOTES_FILE"
+            printf '%s\n' "Cockpit+ v${VER} full open-source FullView 1632x720 suite for BMW iDrive 7 (cluster-render ${CR_VER} + waze-on-cluster ${WOC_VER} + robertn_waze_cluster ${WOC_APP_VER} + cockpit-fullview ${CFV_VER} + id7_cockpit_plus ${VER}). Zero paid components required." > "$NOTES_FILE"
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${ASSETS[@]}" --clobber
