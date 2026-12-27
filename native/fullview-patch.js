@@ -1592,7 +1592,7 @@ function patchHudJunctionOverlay(wocDir) {
       mfsc = replaceExactOrThrow(mfsc, 'if (cluster_on != !!cluster_) {',
         'const bool show_cluster = cluster_on && !sport_pause_;\n    if (show_cluster != !!cluster_) {', 'sport gate');
       mfsc = replaceExactOrThrow(mfsc, 'if (cluster_on) {', 'if (show_cluster) {', 'sport follow');
-      mfsc = replaceExactOrThrow(mfsc, 's.cluster = cluster_on_;', 's.cluster = !!cluster_;', 'sport status');
+      mfsc = replaceExactOrThrow(mfsc, 's.cluster = cluster_on_;', 's.cluster = cluster_on_ && !sport_pause_;', 'sport status');
       fs.writeFileSync(mfscPath, mfsc, 'utf8');
     }
   }
