@@ -1462,12 +1462,40 @@ function collectAndPack(opts) {
                     '-u', 'cockpit-lane-inject',
                     '-u', 'cockpit-logs',
                     '-u', 'waze-on-cluster',
+                    '-u', 'waze-on-cluster-patchd',
+                    '-u', 'waze-on-cluster-boot',
                     '-u', 'cluster-render',
                 ], 4000);
                 if (svcOut) {
                     fs.writeFileSync(path.join(stageDir, 'journal_services.txt'), scrubText(svcOut), 'utf8');
                 }
             } catch (e) { /* ignore */ }
+            try {
+                const cpLines = [];
+                const readSmall = (fp) => {
+                    try { return fs.existsSync(fp) ? String(fs.readFileSync(fp, 'utf8')).trim() : 'missing'; }
+                    catch (e) { return 'err:' + (e.code || e.message || e); }
+                };
+                cpLines.push('cockpit_carplay_scale: ' + readSmall('/dev/shm/cockpit-carplay-scale'));
+                cpLines.push('cockpit_carplay_geom: ' + readSmall('/dev/shm/cockpit-carplay-geom.json'));
+                cpLines.push('woc_probe: ' + readSmall('/run/waze-on-cluster/probe.txt'));
+                const wocConf = fs.existsSync('/var/opt/waze-on-cluster/current/waze-on-cluster.conf')
+                    ? '/var/opt/waze-on-cluster/current/waze-on-cluster.conf'
+                    : '/var/opt/waze-on-cluster/waze-on-cluster.conf';
+                cpLines.push('woc_conf_path: ' + wocConf);
+                cpLines.push('woc_conf_tex_size: ' + (readSmall(wocConf).match(/^\s*tex_size\s*=\s*(\S+)/m) || ['', 'none'])[1]);
+                const cpScript = fs.existsSync('/var/opt/waze-on-cluster/current/carplay_patch.js')
+                    ? '/var/opt/waze-on-cluster/current/carplay_patch.js'
+                    : '/var/opt/waze-on-cluster/carplay_patch.js';
+                if (fs.existsSync(cpScript)) {
+                    const stOut = runCmdOut('node', [cpScript, 'status'], 2500);
+                    cpLines.push('--- carplay_patch.js status ---');
+                    cpLines.push(stOut || '(empty)');
+                } else {
+                    cpLines.push('carplay_patch_script: missing');
+                }
+                fs.writeFileSync(path.join(stageDir, 'carplay_patch_status.txt'), scrubText(cpLines.join('\n') + '\n'), 'utf8');
+            } catch (e) { /* optional carplay patch status must never block export */ }
             try {
                 const oa7cOut = runCmdOut('journalctl', ['--since', '-45 minutes', '-r', '-n', '800', '--no-pager', '-t', 'OA7C'], 3000);
                 if (oa7cOut) {

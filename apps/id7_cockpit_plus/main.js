@@ -1006,6 +1006,7 @@ mgu.run({
                 let seqStr = 'none';
                 let texStr = '?';
                 let scaleStr = settings.get('carplayMapScale') || '1x';
+                let geomStr = 'unplanned';
                 let patchStr = 'no-rec';
                 try {
                     if (fs.existsSync('/run/waze-on-cluster/probe.txt')) {
@@ -1029,6 +1030,14 @@ mgu.run({
                     }
                 } catch (e) { /* ignore */ }
                 try {
+                    if (fs.existsSync('/dev/shm/cockpit-carplay-geom.json')) {
+                        const gj = JSON.parse(fs.readFileSync('/dev/shm/cockpit-carplay-geom.json', 'utf8'));
+                        if (gj && gj.mmw && gj.mmh) {
+                            geomStr = gj.mmw + 'x' + gj.mmh + 'mm(' + (gj.scale || '?') + ')';
+                        }
+                    }
+                } catch (e) { /* ignore */ }
+                try {
                     const recCandidates = [
                         '/var/opt/waze-on-cluster/patch.json',
                         '/var/opt/waze-on-cluster/patch-record.json',
@@ -1042,8 +1051,8 @@ mgu.run({
                         break;
                     }
                 } catch (e) { patchStr = 'perm:' + (e.code || 'e'); }
-                carplayHead = 'CarPlay Res: stream=' + seqStr + ' conf=' + texStr + ' scale=' + scaleStr;
-                carplayLine = wocTag + ' | patch=' + patchStr;
+                carplayHead = 'CarPlay: ' + seqStr + ' ' + geomStr + ' set=' + scaleStr;
+                carplayLine = 'conf=' + texStr + ' | ' + wocTag + ' | patch=' + patchStr;
             } catch (e) {
                 carplayLine = String(e.message || e);
             }

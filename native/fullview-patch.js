@@ -1097,6 +1097,14 @@ function patchCarplayPhysicalSize(wocDir) {
         '    })();',
         "    var mmw = (w === 1632 && h === 720) ? (cockpitScale === '2x' ? 207 : 320) : RES_DEFAULT.mmw;",
         "    var mmh = (w === 1632 && h === 720) ? (cockpitScale === '2x' ? 92 : 142) : RES_DEFAULT.mmh;",
+        '    try {',
+        "        if (w === 1632 && h === 720 && typeof process.geteuid === 'function' && process.geteuid() === 0 && fs.existsSync('/dev/shm')) {",
+        "            var gp = '/dev/shm/cockpit-carplay-geom.json';",
+        "            fs.writeFileSync(gp + '.tmp', JSON.stringify({ w: w, h: h, mmw: mmw, mmh: mmh, scale: cockpitScale, ts: Date.now() }) + '\\n', 'utf8');",
+        "            try { fs.chmodSync(gp + '.tmp', 0o644); } catch (ce) {}",
+        "            fs.renameSync(gp + '.tmp', gp);",
+        '        }',
+        '    } catch (e) {}',
         '    var g = { w: w, h: h, mmw: mmw, mmh: mmh, safew: d.safew, safeh: d.safeh, safex: d.safex, safey: d.safey };'
       ].join('\n'),
       'patch/carplay_patch.js resFor'
