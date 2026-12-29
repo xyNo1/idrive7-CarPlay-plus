@@ -278,6 +278,34 @@ function findPython() {
     throw new Error('Python 3 not found on PATH; install Python 3 to run bench');
 }
 
+const LOCALES_DIR = path.join(ROOT_DIR, 'vendor', 'cauliflowermossgrape-idrive7-apps', 'kit', 'runtime', 'locales');
+const BENCH_LOCALES = { 'zh-CN': {}, 'zh-TW': {} };
+for (const lang of ['zh-CN', 'zh-TW']) {
+    try {
+        BENCH_LOCALES[lang] = JSON.parse(fs.readFileSync(path.join(LOCALES_DIR, lang + '.json'), 'utf8'));
+    } catch (e) { /* fallback to English */ }
+}
+
+function localizeSettingsMsg(msg) {
+    if (!msg || !Array.isArray(msg.schema)) return msg;
+    const pref = (msg.values && msg.values.uiLanguage) || 'auto';
+    const lang = (pref === 'en' || pref === 'zh-CN' || pref === 'zh-TW')
+        ? pref
+        : (process.env.BENCH_LANG || 'zh-CN');
+    const dict = BENCH_LOCALES[lang];
+    if (!dict) return msg;
+    const tr = (s) => (typeof s === 'string' && Object.prototype.hasOwnProperty.call(dict, s)) ? dict[s] : s;
+    const schema = msg.schema.map((item) => {
+        if (!item || typeof item !== 'object') return item;
+        const copy = Object.assign({}, item, { label: tr(item.label) });
+        if (Array.isArray(item.options)) {
+            copy.options = item.options.map((opt) => Array.isArray(opt) ? [opt[0], tr(opt[1])] : opt);
+        }
+        return copy;
+    });
+    return Object.assign({}, msg, { schema });
+}
+
 function launchWorker() {
     const pyBin = findPython();
     const benchLang = process.env.BENCH_LANG || 'zh-CN';
@@ -300,7 +328,7 @@ function launchWorker() {
     workerProc.on('message', (msg) => {
         if (!msg) return;
         if (msg.t === 'status') { latestStatusText = msg.s; pushSse({ t: 'status', s: latestStatusText }); }
-        else if (msg.t === 'settings') { latestSettings = msg; pushSse(msg); }
+        else if (msg.t === 'settings') { latestSettings = localizeSettingsMsg(msg); pushSse(latestSettings); }
         else if (msg.t === 'telemetry') { latestTelemetry = msg.v; pushSse(msg); }
         else if (msg.t === 'log') { emitLog(msg.level || 'info', msg.s); }
     });

@@ -1039,6 +1039,7 @@ mgu.run({
                 } catch (e) { /* ignore */ }
                 try {
                     const recCandidates = [
+                        '/var/opt/waze-on-cluster/inmem-carplay.json',
                         '/var/opt/waze-on-cluster/patch.json',
                         '/var/opt/waze-on-cluster/patch-record.json',
                         '/var/opt/waze-on-cluster/carplay-patch.json',
@@ -1046,8 +1047,15 @@ mgu.run({
                     for (let i = 0; i < recCandidates.length; i++) {
                         if (!fs.existsSync(recCandidates[i])) continue;
                         const rj = JSON.parse(fs.readFileSync(recCandidates[i], 'utf8'));
-                        if (rj && Array.isArray(rj.args)) patchStr = rj.args.join(' ').slice(0, 64);
-                        else if (rj && rj.res) patchStr = String(rj.res).slice(0, 64);
+                        if (rj && rj.writes && rj.writes.res) {
+                            const rm = String(rj.writes.res).match(/\/(\d+x\d+)\//);
+                            if (rm && geomStr === 'unplanned') geomStr = rm[1] + 'mm';
+                            patchStr = String(rj.writes.res).slice(0, 64);
+                        } else if (rj && Array.isArray(rj.args)) {
+                            patchStr = rj.args.join(' ').slice(0, 64);
+                        } else if (rj && rj.res) {
+                            patchStr = String(rj.res).slice(0, 64);
+                        }
                         break;
                     }
                 } catch (e) { patchStr = 'perm:' + (e.code || 'e'); }

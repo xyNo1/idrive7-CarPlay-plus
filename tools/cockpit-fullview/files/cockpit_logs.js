@@ -1457,7 +1457,7 @@ function collectAndPack(opts) {
 
             try {
                 const svcOut = runCmdOut('journalctl', [
-                    '--since', '-45 minutes', '-r', '-n', '2000', '--no-pager',
+                    '-b', '0', '-r', '-n', '2000', '--no-pager',
                     '-u', 'cockpit-cid-vision',
                     '-u', 'cockpit-lane-inject',
                     '-u', 'cockpit-logs',
@@ -1478,6 +1478,9 @@ function collectAndPack(opts) {
                 };
                 cpLines.push('cockpit_carplay_scale: ' + readSmall('/dev/shm/cockpit-carplay-scale'));
                 cpLines.push('cockpit_carplay_geom: ' + readSmall('/dev/shm/cockpit-carplay-geom.json'));
+                cpLines.push('inmem_carplay_json: ' + readSmall('/var/opt/waze-on-cluster/inmem-carplay.json'));
+                cpLines.push('run_carplay_result: ' + readSmall('/run/waze-on-cluster/carplay.result'));
+                cpLines.push('run_carplay_env: ' + readSmall('/run/waze-on-cluster/carplay.env'));
                 cpLines.push('woc_probe: ' + readSmall('/run/waze-on-cluster/probe.txt'));
                 const wocConf = fs.existsSync('/var/opt/waze-on-cluster/current/waze-on-cluster.conf')
                     ? '/var/opt/waze-on-cluster/current/waze-on-cluster.conf'
@@ -1487,9 +1490,19 @@ function collectAndPack(opts) {
                 const cpScript = fs.existsSync('/var/opt/waze-on-cluster/current/carplay_patch.js')
                     ? '/var/opt/waze-on-cluster/current/carplay_patch.js'
                     : '/var/opt/waze-on-cluster/carplay_patch.js';
+                const planPath = fs.existsSync('/run/waze-on-cluster/carplay.plan')
+                    ? '/run/waze-on-cluster/carplay.plan'
+                    : '/var/opt/waze-on-cluster/inmem-carplay.plan';
                 if (fs.existsSync(cpScript)) {
+                    if (fs.existsSync(planPath)) {
+                        const ovOut = runCmdOut('node', [cpScript, 'overlay', '--plan', planPath], 2500);
+                        cpLines.push('--- carplay_patch.js overlay (' + planPath + ') ---');
+                        cpLines.push(ovOut || '(empty)');
+                    } else {
+                        cpLines.push('inmem_carplay_plan: missing');
+                    }
                     const stOut = runCmdOut('node', [cpScript, 'status'], 2500);
-                    cpLines.push('--- carplay_patch.js status ---');
+                    cpLines.push('--- carplay_patch.js status (disk) ---');
                     cpLines.push(stOut || '(empty)');
                 } else {
                     cpLines.push('carplay_patch_script: missing');
@@ -1497,7 +1510,7 @@ function collectAndPack(opts) {
                 fs.writeFileSync(path.join(stageDir, 'carplay_patch_status.txt'), scrubText(cpLines.join('\n') + '\n'), 'utf8');
             } catch (e) { /* optional carplay patch status must never block export */ }
             try {
-                const oa7cOut = runCmdOut('journalctl', ['--since', '-45 minutes', '-r', '-n', '800', '--no-pager', '-t', 'OA7C'], 3000);
+                const oa7cOut = runCmdOut('journalctl', ['-b', '0', '-r', '-n', '800', '--no-pager', '-t', 'OA7C'], 3000);
                 if (oa7cOut) {
                     fs.writeFileSync(path.join(stageDir, 'journal_OA7C.txt'), scrubText(oa7cOut), 'utf8');
                 }

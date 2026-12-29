@@ -1,3 +1,12 @@
+## Cockpit+ v1.1.1 (CarPlay 内存补丁诊断修复 + 扫码日志增强)
+
+基于 `v1.1.0` 的快速迭代修复版（原生组件 `cluster-render 2.9.20` / `waze-on-cluster 2.9.16` 保持不变，支持 fast 复用构建）：
+1. **修复 `app.json` 屏幕组件注册**：将 `DIAG_CARPLAY_RES` 正确注册进 `DIAG` 屏，将 `carplayMapScale` 与 `glassTheme` 补入经典菜单（消除 `WARN no RHMI component named DIAG_CARPLAY_RES`）。
+2. **手机扫码日志新增 CarPlay 内存补丁精确检测**：`carplay_patch_status.txt` 直接采集 `/var/opt/waze-on-cluster/inmem-carplay.json`、`/run/waze-on-cluster/carplay.result` 并执行 `carplay_patch.js overlay --plan`，输出当前内存补丁实际注入的 `mm` 物理尺寸（`320x142mm` / `207x92mm` / `138x61mm`）。
+3. **修复 `journal_services.txt` 时钟跳变空日志**：`journalctl` 改用 `-b 0` 按本次开机抓取，并新增收集 `waze-on-cluster-patchd` 与 `waze-on-cluster-boot` 日志。
+
+---
+
 ## Cockpit+ v1.1.0 (FullView 1632×720 + 原生 C++ 视觉服务整合版)
 
 本版本以正式版上游 `Hyperionism/idrive7-cockpit-plus v0.10.6` 为新基线，完整整合 **原生 C++ 高德视觉服务、手机扫码日志导出、图形化车机菜单与 1632×720 字典块压缩**，同时 **100% 保留本地实车精调的全部 8 项定制优化**。
