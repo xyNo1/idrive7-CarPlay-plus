@@ -3294,7 +3294,7 @@ function inBox(x, y, box) {
                 hudNav: hn,
             },
         };
-        const settings = { enabled: true, hudNavMode: 'own_nav_minimap', hudNativeLaneStyle: 'redraw', turnCardTriggerM: '350', clusterSpeedOverlay: 'on' };
+        const settings = { enabled: true, hudNavMode: 'own_nav_minimap', hudNativeLaneStyle: 'redraw', turnCardTriggerM: '350', clusterSpeedOverlay: 'on', turnCardStyle: 'classic' };
         r.render(model, settings, 1200);
 
         // Verify cluster lane_guidance is removed (stock OEM cluster lanes used) while ETA pill & speed work cleanly
@@ -5538,7 +5538,7 @@ function inBox(x, y, box) {
         assert(!canDrawCidRow([glyph], mixed));
         assert(!canDrawCidRow([Object.assign({},glyph,{glyphX:119})].concat(arrows), mixed));
         source.cidVision.lane = mixed;
-        const both = Object.assign({}, cfg, {cidLaneMode:'both', amapLaneOutput:'redraw'});
+        const both = Object.assign({}, cfg, {cidLaneMode:'both', amapLaneOutput:'redraw', turnCardStyle:'classic'});
         r.render(source, both, 5503);
         assert(r.lastSummary.laneGrid && r.layers.cluster_cid_lane.visible);
         const hudMixed = Buffer.from(r.layers.hud_cid_lane.cv.d);
@@ -6430,7 +6430,7 @@ function inBox(x, y, box) {
                 carplayJunction: { active: false },
             },
         });
-        rGear.render(laneDefModel, { enabled: true }, 1160);
+        rGear.render(laneDefModel, { enabled: true, turnCardStyle: 'classic' }, 1160);
         assert.strictEqual(Boolean(rGear.layers.cluster_cid_lane && rGear.layers.cluster_cid_lane.visible), true,
             'Omitted cidLaneMode must default to both and show cluster_cid_lane');
 
@@ -7128,7 +7128,7 @@ function inBox(x, y, box) {
             efficiency: { fuelLPer100km: 7.0 },
             cidVision: { daemonAlive: true, app: 'amap', lane: { active: true, hash: 'vec1', w: 120, h: 32, rgba: clRgba, lanes: laneRow.lanes } },
         };
-        r.render(clModel, { enabled: true, amapLaneOutput: 'cutout', cidLaneMode: 'both' }, 1400);
+        r.render(clModel, { enabled: true, amapLaneOutput: 'cutout', cidLaneMode: 'both', turnCardStyle: 'classic' }, 1400);
         assert.strictEqual(r.layers.cluster_cid_lane.visible, true);
         assert(String(r.lastClusterCidLaneKey).indexOf('grid|') === 0, 'Cluster CID lane must use crisp vector grid when lanes are valid');
 
@@ -8679,10 +8679,10 @@ function inBox(x, y, box) {
         assert.strictEqual(mg.visible, true, 'offline-changed GPU marquee must reveal once drained');
         rReal.close();
 
-        // 8. app.json must keep default 192 MB budget (no memoryKB override), brakeIndicator default 'off', and synced 1.1.1 / 1.2.26 / 2.9.16 versions
+        // 8. app.json must keep default 192 MB budget (no memoryKB override), brakeIndicator default 'off', and synced 1.1.2 / 1.2.26 / 2.9.16 versions
         const appSpec2 = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'app.json'), 'utf8'));
         assert.strictEqual(appSpec2.memoryKB, undefined, 'app.json must NOT set memoryKB override');
-        assert.strictEqual(appSpec2.version, '1.1.1', 'app.json version must be 1.1.1');
+        assert.strictEqual(appSpec2.version, '1.1.2', 'app.json version must be 1.1.2');
         assert.strictEqual(appSpec2.requires['cockpit-fullview'], '1.2.26', 'app.json must require cockpit-fullview 1.2.26');
         assert.strictEqual(appSpec2.requires['waze-on-cluster'], '2.9.16', 'app.json must require waze-on-cluster 2.9.16');
         const brakeItem = appSpec2.settings.find((it) => it && it.key === 'brakeIndicator');
@@ -10355,6 +10355,85 @@ function inBox(x, y, box) {
         } finally {
             try { require(path.join(APP_DIR, 'bmw_font')).closeFontFiles(); } catch (e) {}
             try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) {}
+        }
+    });
+
+    await test('v1.1.2: CarPlay unified black turn card + Cards Pro ETA capsule + app.json schema parity', async () => {
+        const { OverlayRenderer } = require(path.join(APP_DIR, 'overlay_renderer'));
+        const i18nMod = require(path.join(KIT_RT, 'i18n'));
+        const prevLang = i18nMod.getLanguage();
+        const r = new OverlayRenderer({ allowPanel: true });
+        try {
+            i18nMod.setLanguage('zh-CN');
+            const cidLanes = [
+                { hi: false, follows: [], others: ['U_TURN_LEFT'] },
+                { hi: true, follows: ['STRAIGHT_ON'], others: [] },
+                { hi: true, follows: ['STRAIGHT_ON'], others: [] },
+                { hi: true, follows: ['STRAIGHT_ON'], others: [] },
+                { hi: true, follows: ['STRAIGHT_ON'], others: [] },
+                { hi: false, follows: [], others: ['RIGHT'] },
+            ];
+            const model = {
+                units: unitsMod.METRIC_PRESET,
+                profile: { vehicleType: 'ice', engineOn: true, mode: 'gas_warm', isEv: false },
+                telemetry: {
+                    speedKmh: 45, rpm: 1600, stage: 'D', driveMode: 'comfort',
+                    hudNav: {
+                        routeActive: true, guide: 'CAR_PLAY', hasLanes: false,
+                        turnDistMeters: 482,
+                        show: { kind: 'turn', dir: 'RIGHT', dist: '482', unit: 'm', road: '\u8fdb\u5165 \u74ef\u6d77\u5927\u9053' },
+                        eta: { text: '18:08', remainSec: 840, remainMeters: 3700 },
+                    },
+                },
+                efficiency: { evKmPerKwh: null, fuelLPer100km: 7.4 },
+                cidVision: {
+                    daemonAlive: true, app: 'amap',
+                    lane: { active: true, hash: 'amap6', w: 180, h: 36, rgba: Buffer.alloc(180 * 36 * 4, 0), lanes: cidLanes },
+                },
+            };
+            // Even in daytime glassTheme='day', unified CarPlay card & ETA pill stay all-weather charcoal black
+            r.render(model, {
+                enabled: true, mapHostMode: 'fullview_dials', turnCardTriggerM: 'always',
+                turnCardStyle: 'carplay_unified', amapLaneOutput: 'redraw', glassTheme: 'day',
+            }, 2000);
+            assert.strictEqual(r.layers.guidance_turn_card.visible, true, 'unified turn card must be visible');
+            assert.strictEqual(r.layers.guidance_turn_card.rect.h, 148, 'unified turn card must expand to 148px when lanes attach');
+            assert.strictEqual(Boolean(r.layers.cluster_cid_lane && r.layers.cluster_cid_lane.visible), false, 'bottom cluster_cid_lane must auto-hide when lanes are drawn inside top unified black card');
+            const tcCv = r.layers.guidance_turn_card.cv;
+            const bgOff = (8 * tcCv.w + Math.round(tcCv.w / 2)) * 4;
+            assert.ok(tcCv.d[bgOff + 3] >= 200 && tcCv.d[bgOff] <= 40 && tcCv.d[bgOff + 1] <= 44 && tcCv.d[bgOff + 2] <= 52,
+                'unified turn card must remain dark charcoal black even under day theme (got rgba=' + Array.from(tcCv.d.slice(bgOff, bgOff + 4)).join(',') + ')');
+            // Bottom lane band (y=102..142) must contain crisp pure-white lane arrow pixels
+            let whiteLanePx = 0;
+            for (let y = 102; y < 142; y++) {
+                for (let x = 20; x < tcCv.w - 20; x++) {
+                    const o = (y * tcCv.w + x) * 4;
+                    if (tcCv.d[o] > 235 && tcCv.d[o + 1] > 235 && tcCv.d[o + 2] > 235 && tcCv.d[o + 3] > 200) whiteLanePx++;
+                }
+            }
+            assert.ok(whiteLanePx > 120, 'unified turn card lower lane band must render bright white arrows (got ' + whiteLanePx + ')');
+
+            // ETA pill must be dark charcoal black, adaptive-centered (outer corners transparent), with pure white glyphs
+            const epCv = r.layers.eta_pill.cv;
+            assert.strictEqual(r.layers.eta_pill.visible, true, 'ETA pill must be visible');
+            const epMidOff = (8 * epCv.w + Math.round(epCv.w / 2)) * 4;
+            assert.ok(epCv.d[epMidOff + 3] >= 200 && epCv.d[epMidOff] <= 40,
+                'unified ETA pill must use dark charcoal black fill (got rgba=' + Array.from(epCv.d.slice(epMidOff, epMidOff + 4)).join(',') + ')');
+
+            // Verify app.json has no legacy 'select' types and every number setting defines steps[]
+            const appSpec = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'app.json'), 'utf8'));
+            for (let i = 0; i < appSpec.settings.length; i++) {
+                const it = appSpec.settings[i];
+                assert.notStrictEqual(it.type, 'select', 'app.json setting ' + it.key + ' must use choice, not select');
+                if (it.type === 'number') {
+                    assert.ok(Array.isArray(it.steps) && it.steps.length > 0, 'number setting ' + it.key + ' must define steps[]');
+                }
+            }
+            const styleSpec = appSpec.settings.find((it) => it && it.key === 'turnCardStyle');
+            assert.strictEqual(styleSpec && styleSpec.default, 'carplay_unified', 'turnCardStyle default must be carplay_unified');
+        } finally {
+            i18nMod.setLanguage(prevLang);
+            r.close();
         }
     });
 

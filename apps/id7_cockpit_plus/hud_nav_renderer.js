@@ -375,17 +375,19 @@ function drawLaneRow(cv, L, cx, cy, col, dim, accent, opts) {
         cv.fillRect(Math.round(x + 2), Math.round(y0 - 2), Math.max(4, Math.round(totalW - 4)), 1, scaleAlpha(dim, alpha * 0.45));
     }
 
-    for (let i = 0; i <= n; i++) {
-        const mk = win.markers && win.markers[i];
-        const lx = x + i * w;
-        if (mk === 'SOLID') {
-            cv.line(lx, y0, lx, y0 + h, lineW, cDim);
-        } else {
-            const segs = h < 34 ? 2 : 3;
-            for (let j = 0; j < segs; j++) {
-                const segTop = y0 + (j * h) / segs + 2;
-                const segBot = Math.min(y0 + h, segTop + h / (segs * 2));
-                cv.line(lx, segTop, lx, segBot, lineW, cDim);
+    if (!o.noDividers) {
+        for (let i = 0; i <= n; i++) {
+            const mk = win.markers && win.markers[i];
+            const lx = x + i * w;
+            if (mk === 'SOLID') {
+                cv.line(lx, y0, lx, y0 + h, lineW, cDim);
+            } else {
+                const segs = h < 34 ? 2 : 3;
+                for (let j = 0; j < segs; j++) {
+                    const segTop = y0 + (j * h) / segs + 2;
+                    const segBot = Math.min(y0 + h, segTop + h / (segs * 2));
+                    cv.line(lx, segTop, lx, segBot, lineW, cDim);
+                }
             }
         }
     }

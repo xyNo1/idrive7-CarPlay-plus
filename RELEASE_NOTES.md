@@ -1,3 +1,19 @@
+## Cockpit+ v1.1.2 (CarPlay 一体深黑导航卡 + Cards Pro 底部 ETA 胶囊 + 模拟器配置修复)
+
+基于 `v1.1.1` 的体验升级版（原生组件 `cluster-render 2.9.20` / `waze-on-cluster 2.9.16` / `cockpit-fullview 1.2.26` 保持不变，支持 GitHub Actions `reuse_native_from: v1.1.0` fast 1 分钟出包）：
+1. **仪表顶部「CarPlay 一体深黑导航卡」（默认启用，支持 `turnCardStyle` 切回经典分离样式）**：
+   - 全天候深炭黑半透明磨砂大圆角底板，白天白地图/夜间黑地图均高对比清晰；
+   - 上半区纯白转向箭头 + 大号纯白中文距离单位（`米` / `公里`）+ 纯白加粗路名；
+   - 有高德 C++ 视觉车道或 CarPlay 原生车道时，黑卡向下无缝延展并居中平铺无竖线纯净多车道箭头（可行纯白、不可行暗灰），并自动隐藏仪表底部重复独立车道条以释放视野。
+2. **底部 ETA 到达胶囊参考 Cards Pro 样式**：
+   - 全天候深炭黑半透明满圆角胶囊，按文本实际宽度自适应居中；
+   - 全纯白加粗、三段宽空格分隔（如 `18:08 到达   14 分钟   3.7 公里`），去除浅蓝前缀与生硬竖线。
+3. **修复配置项类型与模拟器中文化**：
+   - 修复 `app.json` 中 `carplayMapScale` / `glassTheme` 误标 `select` 导致模拟器缺失下拉项的问题（改为标准 `choice`），并为 `bottomFuelNudgeX` / `bottomFuelNudgeY` 补齐 `steps` 数组；
+   - 桌面模拟器 `bench/server.js` 支持实时中文化渲染全部设置项。
+
+---
+
 ## Cockpit+ v1.1.1 (CarPlay 内存补丁诊断修复 + 扫码日志增强)
 
 基于 `v1.1.0` 的快速迭代修复版（原生组件 `cluster-render 2.9.20` / `waze-on-cluster 2.9.16` 保持不变，支持 fast 复用构建）：

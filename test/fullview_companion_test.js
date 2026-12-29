@@ -845,8 +845,8 @@ function testClusterWidgetPlateToggles() {
     return n;
   }
 
-  // 1. Default plate configuration: speed frameless, nav widgets light translucent glass ('glass_light', neutral RGB)
-  r.render(model, { enabled: true, mapHostMode: 'fullview_dials', clusterSpeedOverlay: 'on' }, 2000);
+  // 1. Classic split plate configuration: speed frameless, nav widgets light translucent glass ('glass_light', neutral RGB)
+  r.render(model, { enabled: true, mapHostMode: 'fullview_dials', clusterSpeedOverlay: 'on', turnCardStyle: 'classic' }, 2000);
   assert.strictEqual(r.layers.guidance_turn_card.visible, true, 'turn card must read maneuver from hn.show when hn.guide is provider string');
   assert.strictEqual(r.layers.guidance_turn_card.rect.y, 18, 'turn card relocated into 5AU top-center pocket');
   assert.strictEqual(r.layers.lane_guidance, undefined, 'cluster lane_guidance layer must be removed (stock OEM cluster lanes used)');
@@ -864,6 +864,7 @@ function testClusterWidgetPlateToggles() {
     enabled: true,
     mapHostMode: 'fullview_dials',
     clusterSpeedOverlay: 'on',
+    turnCardStyle: 'classic',
     speedPlate: 'glass',
     turnCardPlate: 'glass_frost',
     etaPillPlate: 'outline_only'
